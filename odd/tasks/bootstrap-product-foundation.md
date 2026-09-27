@@ -68,10 +68,10 @@ Acceptance checks:
 
 ### T002 — Define MVP and architecture
 
-- [ ] Add a concise repository README.
-- [ ] Document MVP actors, capabilities, exclusions, and delivery slices.
-- [ ] Document deterministic domain boundaries, AI tool boundary, deployment topology, and major risks.
-- [ ] Record architecture decisions for mobile, API, persistence, geospatial search, payments, and observability.
+- [x] Add a concise repository README.
+- [x] Document MVP actors, capabilities, exclusions, and delivery slices.
+- [x] Document deterministic domain boundaries, AI tool boundary, deployment topology, and major risks.
+- [x] Record architecture decisions for mobile, API, persistence, geospatial search, payments, and observability.
 
 Route: delegated. Evidence: two or more non-trivial documentation files trigger one bounded writer.
 
@@ -119,6 +119,7 @@ Acceptance checks:
 - 2026-09-27: User confirmed repository visibility as private and corrected the target Buzz channel to `devman-easypark`.
 - 2026-09-27: Created feature branch and initial ODD task document.
 - 2026-09-27: Created private GitHub repository `hito2026/easypark` and configured HTTPS `origin`.
+- 2026-09-27: Completed T002 through one bounded writer after the native subagent launcher rejected the current worktree; Herdr provided the fallback writer pane without parallel writes.
 
 ## Verification Evidence
 
@@ -127,7 +128,10 @@ Acceptance checks:
 - T001 work-unit commit: `e42a88f3db5e0221bd1c8c561e56a1bb87094e11` (`chore: establish EasyPark repository baseline`).
 - `git ls-remote --heads origin feat/bootstrap-product-foundation`: remote branch points to the T001 commit.
 - Native review: skipped because T001 is passive repository metadata and documentation only.
+- T002 writer checks: `git diff --check` passed; all four expected files exist; all three introduced repository-relative Markdown links resolve.
+- T002 parent spot check: `git diff --check` passed; documentation totals 167 authored lines.
+- Pi Lens diagnostics: four documentation files clean with zero findings.
 
 ## Next Step
 
-Delegate T002 to define the MVP and architecture in repository documentation.
+Commit T002 as a work unit, assess its native review risk, then delegate T003 to scaffold the technical workspace.
