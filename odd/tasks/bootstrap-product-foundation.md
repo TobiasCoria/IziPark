@@ -136,7 +136,8 @@ Acceptance checks:
 - Independent verifier: failed the initial T002 candidate because no committed architecture documentation explicitly covered observability; all other requested checks passed.
 - T002 correction: added ADR-010 covering structured logs, cross-workflow correlation IDs, secret-safe audit metadata, and vendor-neutral metrics/tracing seams without claiming implementation.
 - Focused independent re-verification: `PASS`; `git diff --check` and observability grep passed, with only the expected documentation-only residual risk.
+- T002 correction commit: `6dafb0b434a4c52e77698f52709f8b3912083eee` (`docs: add observability architecture decision`), pushed to the feature branch.
 
 ## Next Step
 
-Commit and push the bounded T002 correction, then delegate T003 to scaffold the technical workspace.
+Delegate T003 to scaffold the technical workspace with strict RED/GREEN evidence and repository-level checks.
