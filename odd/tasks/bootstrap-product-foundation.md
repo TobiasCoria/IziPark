@@ -38,9 +38,12 @@ EasyPark combines a two-sided parking marketplace, geospatial discovery, tempora
 ## Delivery
 
 - Branch: `feat/bootstrap-product-foundation`
-- Strategy: `single-pr` while authored changes remain at or below approximately 400 lines.
-- Forecast: approximately 380 authored changed lines, excluding generated lockfiles and scaffold output.
-- Review boundary: one work-unit commit per completed task.
+- Delivery strategy: `auto-chain` after the running total reached 338 authored changed lines before T003.
+- Chain strategy: `stacked-to-main`, explicitly selected by the user.
+- Slice 1: `feat/bootstrap-product-foundation` → `main`; product/MVP/architecture foundation.
+- Slice 2: `feat/bootstrap-technical-scaffold` → Slice 1 branch; testable mobile/API/contracts scaffold.
+- Slice 3: `feat/bootstrap-buzz-handoff` → Slice 2 branch; remote Buzz continuation and handoff rules.
+- Review boundary: one or more coherent work-unit commits per slice, with tests/docs beside the behavior they verify.
 
 ## Testing Configuration
 
@@ -120,6 +123,7 @@ Acceptance checks:
 - 2026-09-27: Created feature branch and initial ODD task document.
 - 2026-09-27: Created private GitHub repository `hito2026/easypark` and configured HTTPS `origin`.
 - 2026-09-27: Completed T002 through one bounded writer after the native subagent launcher rejected the current worktree; Herdr provided the fallback writer pane without parallel writes.
+- 2026-09-27: Running authored changes reached 338 lines before T003; the user selected chained PRs, resolved as `stacked-to-main` with three focused slices.
 
 ## Verification Evidence
 
@@ -140,4 +144,4 @@ Acceptance checks:
 
 ## Next Step
 
-Delegate T003 to scaffold the technical workspace with strict RED/GREEN evidence and repository-level checks.
+Create Slice 1 as a reviewable documentation PR, then branch Slice 2 and delegate T003 with strict RED/GREEN evidence and repository-level checks.
