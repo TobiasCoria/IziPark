@@ -53,3 +53,9 @@ Rationale: manual settlement reduces initial payment complexity while keeping th
 Decision: product, architecture, and implementation changes are tracked in Git; Buzz is used for collaboration and execution.
 
 Rationale: Git provides durable review, history, and recovery across agents and environments.
+
+## ADR-010: Add vendor-neutral observability seams
+
+Decision: design structured logging with correlation IDs across API requests, booking holds, Mercado Pago webhook handling, and AI tool calls.
+
+Rationale: audit-safe event metadata should support debugging and operations without storing secrets or payment payloads. Metrics and tracing should enter through adapters so domain logic is not bound to one observability vendor.

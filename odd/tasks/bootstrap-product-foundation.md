@@ -131,7 +131,12 @@ Acceptance checks:
 - T002 writer checks: `git diff --check` passed; all four expected files exist; all three introduced repository-relative Markdown links resolve.
 - T002 parent spot check: `git diff --check` passed; documentation totals 167 authored lines.
 - Pi Lens diagnostics: four documentation files clean with zero findings.
+- T002 work-unit commit: `51b6e6bca8d6720a2e385e057bc8a2ded5e5604f` (`docs: define EasyPark MVP architecture`).
+- Native risk assessment: `unassessable` because the native response was schema-incompatible; the returned plan required an independent verifier.
+- Independent verifier: failed the initial T002 candidate because no committed architecture documentation explicitly covered observability; all other requested checks passed.
+- T002 correction: added ADR-010 covering structured logs, cross-workflow correlation IDs, secret-safe audit metadata, and vendor-neutral metrics/tracing seams without claiming implementation.
+- Focused independent re-verification: `PASS`; `git diff --check` and observability grep passed, with only the expected documentation-only residual risk.
 
 ## Next Step
 
-Commit T002 as a work unit, assess its native review risk, then delegate T003 to scaffold the technical workspace.
+Commit and push the bounded T002 correction, then delegate T003 to scaffold the technical workspace.
