@@ -1,0 +1,130 @@
+# Bootstrap Product Foundation
+
+## Objective
+
+Establish EasyPark as a private, reviewable GitHub project with an explicit MVP architecture, a testable mobile/backend foundation, and a controlled continuation path into the `devman-easypark` channel on `buzz.asartorio.online`.
+
+## Problem
+
+The workspace contains only local runtime metadata and an empty Git history. Product strategy exists externally, but the repository has no source-of-truth documentation, technical foundation, delivery controls, or remote collaboration setup.
+
+## Why
+
+EasyPark combines a two-sided parking marketplace, geospatial discovery, temporary inventory holds, Mercado Pago transactions, active parking sessions, and an AI-first interface. Establishing deterministic transaction boundaries and recoverable delivery practices before feature implementation reduces architectural churn and unsafe payment or availability behavior.
+
+## Scope
+
+- Create the private `hito2026/easypark` GitHub repository and connect this checkout.
+- Record the MVP boundary, domain model, architecture, and delivery sequence.
+- Scaffold a TypeScript monorepo for the mobile app, API, shared contracts, tests, and CI.
+- Prepare a Git-based continuation path for a dedicated Buzz development agent and channel.
+
+## Non-goals
+
+- Implement production booking, payment, navigation, or AI recommendation behavior.
+- Configure production credentials or deploy public services.
+- Automate owner settlements.
+- Build the complete application in one work unit.
+
+## Constraints
+
+- Git is the source of truth; Buzz is a collaboration and execution surface.
+- Transactional state must remain deterministic and auditable; the copilot consumes controlled tools.
+- Repository visibility is private.
+- Technical artifacts are written in English.
+- Writes remain single-threaded in this worktree.
+- No secrets are committed.
+
+## Delivery
+
+- Branch: `feat/bootstrap-product-foundation`
+- Strategy: `single-pr` while authored changes remain at or below approximately 400 lines.
+- Forecast: approximately 380 authored changed lines, excluding generated lockfiles and scaffold output.
+- Review boundary: one work-unit commit per completed task.
+
+## Testing Configuration
+
+- TDD mode: enabled by project architecture decision for domain behavior.
+- Current runner: unavailable until T003 establishes the workspace.
+- T001 and T002 use structural/documentation checks because they introduce no runtime behavior.
+- T003 must establish and exercise the exact test, lint, and typecheck commands before completion.
+
+## Tasks
+
+### T001 — Establish repository authority
+
+- [x] Create private repository `hito2026/easypark`.
+- [x] Configure `origin` without overwriting unrelated remotes.
+- [ ] Commit the ODD feature document and safe repository metadata.
+- [ ] Push the feature branch and verify repository visibility and remote tracking.
+
+Route: inline. Evidence: repository/GitHub state operations and one tracking artifact; no multi-file implementation trigger.
+
+Acceptance checks:
+
+- `gh repo view hito2026/easypark` reports `PRIVATE`.
+- `git remote get-url origin` points to `hito2026/easypark`.
+- The feature branch has a work-unit commit and upstream tracking.
+
+### T002 — Define MVP and architecture
+
+- [ ] Add a concise repository README.
+- [ ] Document MVP actors, capabilities, exclusions, and delivery slices.
+- [ ] Document deterministic domain boundaries, AI tool boundary, deployment topology, and major risks.
+- [ ] Record architecture decisions for mobile, API, persistence, geospatial search, payments, and observability.
+
+Route: delegated. Evidence: two or more non-trivial documentation files trigger one bounded writer.
+
+Acceptance checks:
+
+- Documentation distinguishes private spaces, garages, and street recommendations.
+- Hold, reservation, payment webhook, and active-session states are explicit.
+- AI recommendations cannot author transactional truth.
+- Documentation links remain valid within the repository.
+
+### T003 — Scaffold the technical workspace
+
+- [ ] Create the mobile, API, and shared-contract workspace structure.
+- [ ] Establish formatting, linting, typechecking, and tests.
+- [ ] Add a minimal health/domain test using observed RED/GREEN evidence.
+- [ ] Add CI without secrets or deployment credentials.
+
+Route: delegated. Evidence: multi-file scaffold and command execution require one bounded writer.
+
+Acceptance checks:
+
+- Fresh dependency installation succeeds.
+- Exact lint, typecheck, and test commands pass.
+- CI invokes the same repository commands.
+- Mobile and API entry points compile without production credentials.
+
+### T004 — Prepare Buzz continuation
+
+- [ ] Verify current SSH reachability and Buzz runtime state on `pc-ale`.
+- [ ] Create or validate a dedicated Git checkout/workspace for EasyPark.
+- [ ] Create or validate channel `devman-easypark` and its development agent.
+- [ ] Document branch, secret, permission, and handoff rules.
+
+Route: delegated. Evidence: remote-host and tooling verification triggers a focused operator/verification task; repository writes remain single-threaded.
+
+Acceptance checks:
+
+- Remote checkout references `hito2026/easypark` without embedding credentials.
+- Buzz channel and agent identity are verified from live state.
+- The remote workflow preserves Git/ODD as authority.
+- Any unavailable remote check is recorded honestly rather than inferred.
+
+## Progress
+
+- 2026-09-27: User confirmed repository visibility as private and corrected the target Buzz channel to `devman-easypark`.
+- 2026-09-27: Created feature branch and initial ODD task document.
+- 2026-09-27: Created private GitHub repository `hito2026/easypark` and configured HTTPS `origin`.
+
+## Verification Evidence
+
+- `gh repo view hito2026/easypark`: `visibility=PRIVATE`, `isPrivate=true`.
+- `git remote -v`: fetch and push target `https://github.com/hito2026/easypark.git`.
+
+## Next Step
+
+Complete T001 by creating the private GitHub repository, connecting `origin`, committing the tracking baseline, and verifying the pushed branch.
