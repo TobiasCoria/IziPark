@@ -55,8 +55,8 @@ EasyPark combines a two-sided parking marketplace, geospatial discovery, tempora
 
 - [x] Create private repository `hito2026/easypark`.
 - [x] Configure `origin` without overwriting unrelated remotes.
-- [ ] Commit the ODD feature document and safe repository metadata.
-- [ ] Push the feature branch and verify repository visibility and remote tracking.
+- [x] Commit the ODD feature document and safe repository metadata.
+- [x] Push the feature branch and verify repository visibility and remote tracking.
 
 Route: inline. Evidence: repository/GitHub state operations and one tracking artifact; no multi-file implementation trigger.
 
@@ -124,7 +124,10 @@ Acceptance checks:
 
 - `gh repo view hito2026/easypark`: `visibility=PRIVATE`, `isPrivate=true`.
 - `git remote -v`: fetch and push target `https://github.com/hito2026/easypark.git`.
+- T001 work-unit commit: `e42a88f3db5e0221bd1c8c561e56a1bb87094e11` (`chore: establish EasyPark repository baseline`).
+- `git ls-remote --heads origin feat/bootstrap-product-foundation`: remote branch points to the T001 commit.
+- Native review: skipped because T001 is passive repository metadata and documentation only.
 
 ## Next Step
 
-Complete T001 by creating the private GitHub repository, connecting `origin`, committing the tracking baseline, and verifying the pushed branch.
+Delegate T002 to define the MVP and architecture in repository documentation.
