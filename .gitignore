@@ -1,2 +1,8 @@
 # Local Pi runtime state
 .atl/
+
+node_modules/
+**/dist/
+.env
+.env.*
+!.env.example

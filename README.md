@@ -23,3 +23,16 @@ Git is the source of truth for product, architecture, and implementation. Buzz i
 The planned foundation uses Expo/React Native for mobile, a TypeScript API, PostgreSQL/PostGIS for transactional and geospatial state, shared typed contracts, and a Mercado Pago adapter. The AI copilot may use controlled tools, but it cannot author availability, pricing, reservations, payment truth, or settlement records.
 
 Key decisions are recorded in [architecture decisions](docs/architecture/decisions.md).
+
+## Local verification
+
+Use Node 22 and npm 10. The scaffold is an npm workspace with API, mobile, and contracts packages.
+
+```sh
+npm ci
+npm run format:check
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
