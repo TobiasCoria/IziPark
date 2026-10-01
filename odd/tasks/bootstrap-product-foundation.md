@@ -165,7 +165,9 @@ Acceptance checks:
 - Correction writer verification: format, lint, typecheck, test, build, diff, Expo registration assertion, and ignore assertion all passed.
 - Focused independent re-verification: `PASS`; all original blockers resolved. Residual risk: Expo was statically validated but not launched/bundled, and the accepted audit findings remain.
 - Parent correction spot check: `npm run lint` and `git diff --check` passed. Pi Lens found only the expected auxiliary warning for Metro-style extensionless import `./src/App`.
+- T003 correction commit: `088f7c92a0e831f9bb528ad96f4c0647642ddc08` (`fix: complete Expo scaffold verification`), pushed to Slice 2.
+- Slice 2 review budget: 300 authored changed lines excluding generated `package-lock.json`; raw diff is 9,330 lines because the reproducible lockfile contributes 9,030 generated lines.
 
 ## Next Step
 
-Commit and push the bounded T003 correction, record the commit identity, and open Slice 2 PR.
+Commit the refreshed evidence and open Slice 2 PR against `feat/bootstrap-product-foundation`.
