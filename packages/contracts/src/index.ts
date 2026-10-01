@@ -6,9 +6,7 @@ export interface HealthResponse {
 }
 
 export type ParkingSupplyKind =
-  | "private_space"
-  | "traditional_parking"
-  | "street_recommendation";
+  "private_space" | "traditional_parking" | "street_recommendation";
 
 export interface ParkingOptionSummary {
   id: string;

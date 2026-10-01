@@ -129,7 +129,9 @@ Acceptance checks:
 - 2026-09-27: Running authored changes reached 338 lines before T003; the user selected chained PRs, resolved as `stacked-to-main` with three focused slices.
 - 2026-09-27: Opened Slice 1 as PR #2 and created child branch `feat/bootstrap-technical-scaffold` for Slice 2.
 - 2026-09-27: Detected that `pnpm` and `corepack` are unavailable; selected the installed npm 10.9.8 workspace runtime instead of mutating global tooling.
-- 2026-09-27: Completed T003 through a fresh bounded Herdr writer with 281 authored lines excluding the generated lockfile and parent-owned task document.
+- 2026-09-27: Completed the initial T003 implementation through a fresh bounded Herdr writer with 281 authored lines excluding the generated lockfile and parent-owned task document.
+- 2026-09-30: Resumed from the clean committed branch; Engram was unavailable because the installed binary predates the required rc.11 protocol, so the local ODD document remains authoritative and its memory mirror is pending.
+- 2026-09-30: Native assessment classified T003 as high risk; independent verification failed the initial candidate on formatting, Expo root registration, and missing `.expo/` ignore coverage.
 
 ## Verification Evidence
 
@@ -154,7 +156,16 @@ Acceptance checks:
 - T003 writer verification: `npm ci`, format check, lint, typecheck, test, build, and `git diff --check` all passed; npm reported 10 moderate transitive audit findings.
 - T003 parent spot check: `npm test` passed with one API test; `git diff --check` passed.
 - Pi Lens: five TypeScript/JavaScript files confirmed clean with zero findings; one clean re-check remained inconclusive because its server is push-only/silent-on-clean.
+- T003 work-unit commit: `a0e8b39729bab7c8d12d28ef4ee41a760e1fc620` (`feat: scaffold EasyPark mobile and API workspaces`).
+- Native risk assessment: `high`, driven by executable CI; the returned plan required independent verification.
+- Independent verifier: `FAIL`; `format:check` failed for API/contracts sources, the Expo entry exported a component without registering it, and `.expo/` was not ignored. `npm ci`, lint, typecheck, tests, build, and diff checks passed.
+- Dependency audit: `npm audit --omit=dev` reports 10 moderate findings through `expo → CLI/config → xcode → uuid@7.0.3`; the suggested forced remediation downgrades to Expo 46 and is not accepted automatically.
+- The user approved expanding the correction surface to `apps/mobile/tsconfig.json` so the custom Expo entry belongs to the TypeScript project.
+- T003 correction: formatted API/contracts sources, registered the Expo root component through `apps/mobile/index.ts`, included the entry in the mobile TypeScript project, and ignored `.expo/` state.
+- Correction writer verification: format, lint, typecheck, test, build, diff, Expo registration assertion, and ignore assertion all passed.
+- Focused independent re-verification: `PASS`; all original blockers resolved. Residual risk: Expo was statically validated but not launched/bundled, and the accepted audit findings remain.
+- Parent correction spot check: `npm run lint` and `git diff --check` passed. Pi Lens found only the expected auxiliary warning for Metro-style extensionless import `./src/App`.
 
 ## Next Step
 
-Commit T003 as the Slice 2 work unit, run native risk assessment and required review/verification, then open the chained PR.
+Commit and push the bounded T003 correction, record the commit identity, and open Slice 2 PR.

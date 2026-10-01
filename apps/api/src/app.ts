@@ -1,16 +1,13 @@
-import Fastify from "fastify";
 import type { HealthResponse } from "@easypark/contracts";
+import Fastify from "fastify";
 
 export function buildApp() {
   const app = Fastify({ logger: false });
 
-  app.get(
-    "/health",
-    async (): Promise<HealthResponse> => ({
-      service: "easypark-api",
-      status: "ok",
-    }),
-  );
+  app.get("/health", async (): Promise<HealthResponse> => ({
+    service: "easypark-api",
+    status: "ok",
+  }));
 
   return app;
 }
