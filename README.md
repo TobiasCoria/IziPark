@@ -24,6 +24,18 @@ The planned foundation uses Expo/React Native for mobile, a TypeScript API, Post
 
 Key decisions are recorded in [architecture decisions](docs/architecture/decisions.md).
 
+## Mobile development
+
+After installing dependencies with `npm ci`, start the mobile app from the repository root:
+
+```sh
+npm run ios --workspace @easypark/mobile
+# or
+npm run android --workspace @easypark/mobile
+```
+
+See the [mobile development guide](docs/mobile/development.md) for prerequisites, milestone boundaries, checks, and troubleshooting.
+
 ## Local verification
 
 Use Node 22 and npm 10. The scaffold is an npm workspace with API, mobile, and contracts packages.
