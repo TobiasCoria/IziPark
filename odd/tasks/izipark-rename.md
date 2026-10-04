@@ -106,4 +106,4 @@ Acceptance checks:
 - Closure verification returned PASS for the complete rename candidate. Native review inspection was attempted and blocked with `native-status-package-binary-missing`; no lineage or mutation was created.
 - Native iOS/Android exports pass, but simulator/device rendering remains blocked until the interactive Xcode and Android SDK setup is complete.
 - Remote verification: `gh repo view hito2026/izipark` reports the private repository with default branch `main`; existing PR #10 survived the rename; `origin` now uses `https://github.com/hito2026/izipark.git`.
-- Publication: approved issue #11 and PR #12 (`type:chore`) link the rename as a 227-line follow-up to PR #10. No merge was performed.
+- Publication: approved issue #11 and PR #12 (`type:chore`) link the rename as a 231-line follow-up to PR #10. No merge was performed.
