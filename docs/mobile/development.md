@@ -16,15 +16,15 @@ The Expo mobile workspace provides a local, read-only Home experience for iOS an
 Run one command from the repository root:
 
 ```sh
-npm run ios --workspace @easypark/mobile
+npm run ios --workspace @izipark/mobile
 # or
-npm run android --workspace @easypark/mobile
+npm run android --workspace @izipark/mobile
 ```
 
 To choose a target interactively or connect Expo Go on a physical device, run:
 
 ```sh
-npm run start --workspace @easypark/mobile
+npm run start --workspace @izipark/mobile
 ```
 
 Then use Expo's terminal prompt (`i` for iOS or `a` for Android), or scan the displayed QR code with a compatible device. These commands start the Expo development server; they do not prove that a simulator or device rendered the app.
@@ -72,7 +72,7 @@ A native visual and interaction check still requires an available simulator, emu
 - Start the iOS Simulator from Xcode or boot an Android emulator before running the platform command.
 - Run the interactive `start` command and press `i` or `a` after the target is ready.
 - For a physical device, install Expo Go, keep the computer and device on the same network, and scan the QR code.
-- If local-network discovery is blocked, retry with `npm run start --workspace @easypark/mobile -- --tunnel`.
+- If local-network discovery is blocked, retry with `npm run start --workspace @izipark/mobile -- --tunnel`.
 - For Android connection issues, confirm the target is visible with `adb devices`; for iOS, confirm Xcode has an installed simulator runtime.
 
 ### Expo reports compatibility warnings
@@ -80,7 +80,7 @@ A native visual and interaction check still requires an available simulator, emu
 Check the workspace without changing dependencies:
 
 ```sh
-npm exec --workspace @easypark/mobile -- expo install --check
+npm exec --workspace @izipark/mobile -- expo install --check
 ```
 
 Treat warnings as evidence rather than suppressing them. The mobile workspace declares the Expo-selected React and React Native versions directly, and root npm overrides keep peer dependencies on that same runtime. If Expo recommends different versions after an SDK change, align the direct versions and overrides together in a separate reviewed change; do not use `--fix` as part of routine startup troubleshooting.

@@ -1,12 +1,12 @@
 # MVP Scope
 
-EasyPark's MVP is a destination-first parking copilot. The driver enters a destination, receives ranked options, and can navigate to the selected option.
+Izipark's MVP is a destination-first parking copilot. The driver enters a destination, receives ranked options, and can navigate to the selected option.
 
 ## Actors
 
 - Driver: searches near a destination, reserves eligible private supply, pays in-app where supported, and tracks an active parking session.
-- Private owner: offers a home space or garage with availability and pricing managed by EasyPark-controlled systems.
-- EasyPark operations: validates supply, monitors payments, and performs initial manual owner settlement.
+- Private owner: offers a home space or garage with availability and pricing managed by Izipark-controlled systems.
+- Izipark operations: validates supply, monitors payments, and performs initial manual owner settlement.
 - Traditional parking operator: remains outside the in-app transaction flow for v1.
 
 ## Supply capabilities
@@ -24,7 +24,7 @@ EasyPark's MVP is a destination-first parking copilot. The driver enters a desti
 3. The driver confirms the reservation and pays through Mercado Pago.
 4. Mercado Pago webhooks update payment truth through the backend adapter.
 5. A paid reservation starts or exposes an active session with location, remaining time, and end time.
-6. EasyPark manually settles the owner outside the MVP application workflow.
+6. Izipark manually settles the owner outside the MVP application workflow.
 
 ## Explicit exclusions
 

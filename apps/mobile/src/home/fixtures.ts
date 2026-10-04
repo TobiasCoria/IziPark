@@ -1,4 +1,4 @@
-import type { ParkingOptionSummary } from "@easypark/contracts";
+import { type ParkingOptionSummary } from "@izipark/contracts";
 
 export interface Destination {
   id: string;

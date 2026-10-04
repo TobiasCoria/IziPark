@@ -13,7 +13,7 @@ export function AppNavigator() {
         <Stack.Screen
           name="Home"
           component={HomeScreen}
-          options={{ title: "EasyPark" }}
+          options={{ title: "Izipark" }}
         />
       </Stack.Navigator>
     </NavigationContainer>

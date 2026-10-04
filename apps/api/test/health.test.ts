@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { HealthResponse } from "@easypark/contracts";
+import type { HealthResponse } from "@izipark/contracts";
 import { buildApp } from "../src/app.js";
 
 describe("GET /health", () => {
@@ -9,6 +9,6 @@ describe("GET /health", () => {
     const body = response.json<HealthResponse>();
 
     expect(response.statusCode).toBe(200);
-    expect(body).toEqual({ service: "easypark-api", status: "ok" });
+    expect(body).toEqual({ service: "izipark-api", status: "ok" });
   });
 });

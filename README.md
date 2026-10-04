@@ -1,6 +1,6 @@
-# EasyPark
+# Izipark
 
-EasyPark is a destination-first AI parking copilot for drivers looking for reliable parking near where they are going, not just around where they are now.
+Izipark is a destination-first AI parking copilot for drivers looking for reliable parking near where they are going, not just around where they are now.
 
 ## MVP
 
@@ -10,7 +10,7 @@ The MVP focuses on three supply types:
 - Traditional parkings: information, navigation, and external payment in v1.
 - Street parking: recommendation and navigation only.
 
-Driver payments are collected by IZI/EasyPark. Owner settlement starts as a manual operations process.
+Driver payments are collected by IZI/Izipark. Owner settlement starts as a manual operations process.
 
 See [MVP scope](docs/product/mvp.md) and the [architecture overview](docs/architecture/overview.md).
 
@@ -29,12 +29,16 @@ Key decisions are recorded in [architecture decisions](docs/architecture/decisio
 After installing dependencies with `npm ci`, start the mobile app from the repository root:
 
 ```sh
-npm run ios --workspace @easypark/mobile
+npm run ios --workspace @izipark/mobile
 # or
-npm run android --workspace @easypark/mobile
+npm run android --workspace @izipark/mobile
 ```
 
 See the [mobile development guide](docs/mobile/development.md) for prerequisites, milestone boundaries, checks, and troubleshooting.
+
+## Rename boundary
+
+The current package identity is `@izipark/*`, and the authorized repository target is `hito2026/izipark`. Until the separate remote rename is executed, `origin` remains `hito2026/easypark`. Completed ODD records retain historical EasyPark and repository references as factual evidence, and the external `devman-easypark` integration identifier remains unchanged for compatibility until its consumers are migrated separately.
 
 ## Local verification
 
