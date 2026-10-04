@@ -70,9 +70,9 @@ Acceptance checks:
 
 ### T005 — Publish the migration safely
 
-- [ ] Commit and push the rename branch after verification and explicit publication authorization.
-- [ ] Open one rename PR based on the mobile guide branch with the approved issue linkage and exactly one type label.
-- [ ] Rename the GitHub repository only with explicit authorization, then update all active local remotes.
+- [x] Commit and push the rename branch after verification and explicit publication authorization.
+- [x] Open one rename PR based on the mobile guide branch with the approved issue linkage and exactly one type label.
+- [x] Rename the GitHub repository only with explicit authorization, then update the shared local remote.
 - [ ] Move or recreate active local worktrees with Git-aware commands only when the current session can be safely rebound.
 - [ ] Merge remains separately authorized.
 
@@ -91,6 +91,8 @@ Acceptance checks:
 - 2026-10-03: T001 GREEN passed with `izipark-api`; resolved Expo configuration reports `Izipark`, `izipark`, scheme `izipark`, and both native identifiers as `com.hito2026.izipark`.
 - 2026-10-03: T002 renamed the root and three workspace packages atomically. `npm install --ignore-scripts` changed only local workspace names/links in the lockfile; `npm ci` and workspace resolution succeeded without unrelated dependency upgrades.
 - 2026-10-03: T003 updated current product, architecture, mobile, and repository guidance. Completed historical ODD records, the worktree path, and `devman-easypark` remain unchanged by design.
+- 2026-10-03: User explicitly authorized issue approval, commit, repository rename, remote update, push, and PR creation without merge or active worktree moves.
+- 2026-10-03: Created approved issue #11, committed the migration as `1463618`, renamed the private repository to `hito2026/izipark`, updated the shared `origin`, pushed `chore/izipark-rename`, and opened PR #12 with `type:chore`.
 
 ## T001–T003 evidence
 
@@ -103,3 +105,5 @@ Acceptance checks:
 - Initial independent verification blocked only on a premature README repository claim and stale artifact evidence. Both were corrected without changing the naming contract.
 - Closure verification returned PASS for the complete rename candidate. Native review inspection was attempted and blocked with `native-status-package-binary-missing`; no lineage or mutation was created.
 - Native iOS/Android exports pass, but simulator/device rendering remains blocked until the interactive Xcode and Android SDK setup is complete.
+- Remote verification: `gh repo view hito2026/izipark` reports the private repository with default branch `main`; existing PR #10 survived the rename; `origin` now uses `https://github.com/hito2026/izipark.git`.
+- Publication: approved issue #11 and PR #12 (`type:chore`) link the rename as a 227-line follow-up to PR #10. No merge was performed.
