@@ -1,19 +1,27 @@
 {
-  "name": "@easypark/mobile",
+  "name": "@izipark/mobile",
   "version": "0.0.0",
   "private": true,
   "main": "index.ts",
   "scripts": {
+    "android": "expo start --android",
     "build": "tsc -p tsconfig.json --noEmit",
+    "ios": "expo start --ios",
+    "start": "expo start",
+    "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@easypark/contracts": "0.0.0",
-    "expo": "latest",
-    "react": "latest",
-    "react-native": "latest"
+    "@izipark/contracts": "0.0.0",
+    "@react-navigation/native": "^7.5.0",
+    "@react-navigation/native-stack": "^7.20.0",
+    "expo": "~57.0.26",
+    "react": "19.2.3",
+    "react-native": "0.86.3",
+    "react-native-safe-area-context": "~5.7.0",
+    "react-native-screens": "~4.26.0"
   },
   "devDependencies": {
-    "@types/react": "latest"
+    "@types/react": "~19.2.4"
   }
 }
