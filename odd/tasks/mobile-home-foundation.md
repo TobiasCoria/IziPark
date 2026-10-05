@@ -96,7 +96,8 @@ Acceptance checks:
 - [x] Run focused tests, typecheck, lint, formatting, build, and repository tests.
 - [x] Run native iOS/Android Expo export and a bounded Metro smoke without claiming device rendering.
 - [x] Obtain independent verification and attempt native review, recording unavailable support honestly.
-- [ ] Commit, push, PR, merge, and release require their corresponding explicit authorizations.
+- [x] Commit and push the tracker plus three authorized review slices, and open their PRs.
+- [ ] Merge and release require separate explicit authorizations.
 
 ## Testing configuration
 
@@ -118,6 +119,7 @@ Acceptance checks:
 - 2026-10-03: T005 enforced one runtime/type tree across the workspace and closed the duplicate React/RN blocker.
 - 2026-10-03: Final re-verification found duplicate safe-area and screens native packages between the mobile workspace and hoisted React Navigation.
 - 2026-10-03: T005 deduplicated the native navigation packages; independent verification then returned PASS for the complete candidate.
+- 2026-10-03: Issue #6 was created and explicitly approved; the authorized feature chain was published as draft tracker #7 with child PRs #8, #9, and #10. No PR was merged.
 
 ## Evidence
 
@@ -150,5 +152,9 @@ Acceptance checks:
 - Active LSP diagnostics reported no errors across the changed mobile source/test batch; one clean file was unconfirmed only because its server is silent on clean re-checks.
 - Native review inspection was attempted and blocked with `native-status-package-binary-missing`; no lineage or mutation was created.
 - `npm audit --omit=dev` reports 31 high and 7 moderate advisories in the Expo/React Native toolchain, with suggested fixes largely requiring incompatible major downgrades. No critical advisory is reported; remediation is a separate dependency-maintenance decision.
-- `npm ci` was not rerun after final alignment because the independent verifier was explicitly prohibited from installing. The installed tree, lockfile, npm trees, Expo compatibility, and full suite were verified.
+- `npm ci` was later rerun from the committed lockfile on the exact Home slice; repository gates, six focused mobile tests, Expo compatibility, dependency probes, and iOS/Android exports passed.
+- Slice verification: shell head `e942134` passed independently; Home head `4988734` passed independently; the complete candidate passed independent verification before publication.
+- Delivery commits: tracker `c55d38d`, shell foundation `a51dcd8` + `e942134`, Home behavior `fa59df4` + chain alignment `4988734`, and documentation `a5be29c` + chain synchronization `64ca53a`.
+- Delivery chain: approved issue #6; draft tracker PR #7; shell PR #8; Home PR #9; development guide PR #10. The tracker targets `feat/bootstrap-technical-scaffold` / PR #4, which remains dependent on PR #2.
+- Review budget: tracker 154 lines; shell 1,463 changed lines (904 generated lockfile churn, 559 cohesive source/config); Home 555 cohesive behavior/test lines; guide 118 changed lines including this evidence update. One honest split preserved autonomous executable slices; no repository size-exception policy or label was used.
 - No simulator, emulator, or physical-device render was available. Native visual layout, safe areas, transitions, touch/focus feedback, VoiceOver/TalkBack, and contrast remain manual device checks.

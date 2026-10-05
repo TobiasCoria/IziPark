@@ -1,5 +1,5 @@
 {
-  "name": "@easypark/api",
+  "name": "@izipark/api",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -9,7 +9,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@easypark/contracts": "0.0.0",
+    "@izipark/contracts": "0.0.0",
     "fastify": "latest"
   },
   "devDependencies": {

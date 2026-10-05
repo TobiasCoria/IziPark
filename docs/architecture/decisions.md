@@ -40,11 +40,11 @@ Rationale: concurrent inventory and money movement require reproducible state tr
 
 Decision: the copilot may call controlled tools for search, explanation, and navigation support, but cannot author availability, pricing, reservations, payment truth, or settlement truth.
 
-Rationale: AI output can guide decisions, but deterministic systems must own commitments made to drivers, owners, and EasyPark.
+Rationale: AI output can guide decisions, but deterministic systems must own commitments made to drivers, owners, and Izipark.
 
 ## ADR-008: Start with manual owner settlement
 
-Decision: driver payment goes to IZI/EasyPark first; owner settlement is initially manual.
+Decision: driver payment goes to IZI/Izipark first; owner settlement is initially manual.
 
 Rationale: manual settlement reduces initial payment complexity while keeping the ledger auditable for later automation.
 
