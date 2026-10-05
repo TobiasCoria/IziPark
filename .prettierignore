@@ -1,0 +1,6 @@
+node_modules
+**/dist
+package-lock.json
+
+docs/product/mvp.md
+odd/tasks/bootstrap-product-foundation.md
