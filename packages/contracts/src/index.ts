@@ -1,7 +1,7 @@
 export type HealthStatus = "ok";
 
 export interface HealthResponse {
-  service: "easypark-api";
+  service: "izipark-api";
   status: HealthStatus;
 }
 
