@@ -1,5 +1,4 @@
-import type { ParkingSupplyKind } from "@easypark/contracts";
-
+import type { ParkingSupplyKind } from "@izipark/contracts";
 import type { Destination, ParkingOption } from "./fixtures";
 
 export interface SupplyPresentation {

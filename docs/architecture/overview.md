@@ -1,6 +1,6 @@
 # Architecture Overview
 
-EasyPark separates conversational guidance from transactional authority. The AI copilot helps the driver choose and navigate, while deterministic services own inventory, reservations, payments, and sessions.
+Izipark separates conversational guidance from transactional authority. The AI copilot helps the driver choose and navigate, while deterministic services own inventory, reservations, payments, and sessions.
 
 ## System shape
 
@@ -30,7 +30,7 @@ The AI copilot may call controlled read/recommendation tools and present options
 - Reservation: confirmed booking bound to a driver, private space, time window, and payment.
 - Payment: Mercado Pago-backed state updated only through verified adapter operations and webhooks.
 - Active session: driver-facing reservation runtime view with location, remaining time, and end time.
-- Settlement: EasyPark-to-owner obligation, initially handled manually.
+- Settlement: Izipark-to-owner obligation, initially handled manually.
 
 ## Topology
 

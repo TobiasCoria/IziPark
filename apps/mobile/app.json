@@ -1,0 +1,13 @@
+{
+  "expo": {
+    "name": "Izipark",
+    "slug": "izipark",
+    "scheme": "izipark",
+    "ios": {
+      "bundleIdentifier": "com.hito2026.izipark"
+    },
+    "android": {
+      "package": "com.hito2026.izipark"
+    }
+  }
+}
