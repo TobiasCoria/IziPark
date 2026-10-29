@@ -5,97 +5,165 @@ export interface Destination {
   name: string;
   area: string;
   searchTerms: readonly string[];
+  latitude: number;
+  longitude: number;
 }
 
 export interface ParkingOption extends ParkingOptionSummary {
   destinationId: string;
   address: string;
   note: string;
+  latitude: number;
+  longitude: number;
+  osmElement?: { type: "node" | "way"; id: string };
+  dataSource?: "host" | "catalog";
+  listingMode?: "reservable" | "informational";
+  locationApproximate?: boolean;
+  ratingSummary?: { average: number; count: number };
+  hostDetails?: {
+    capacity: string;
+    schedule: string;
+    hourlyRate: string;
+    weeklyRate: string;
+    covered: "covered" | "open";
+    accessRules: string;
+    restrictions: string;
+    description: string;
+  };
 }
 
+// Destinations use the user's Rosario Plus Codes, resolved to coordinate cell
+// centers. Demo options are offset sample points. OSM options represent mapped
+// features, but their current operation and availability are not verified.
 export const destinations: readonly Destination[] = [
   {
-    id: "plaza-italia",
-    name: "Plaza Italia",
-    area: "Palermo, Buenos Aires",
-    searchTerms: ["Palermo", "Plaza Italia Palermo"],
+    id: "monumento-bandera",
+    name: "Monumento a la Bandera",
+    area: "Rosario, Santa Fe",
+    searchTerms: ["Monumento Nacional a la Bandera", "Santa Fe 581", "3929+VV"],
+    latitude: -32.9478125,
+    longitude: -60.6303125,
   },
   {
-    id: "obelisco",
-    name: "Obelisco",
-    area: "San Nicolás, Buenos Aires",
-    searchTerms: ["9 de Julio", "Microcentro"],
+    id: "estadio-marcelo-bielsa",
+    name: "Estadio Marcelo Bielsa",
+    area: "Rosario, Santa Fe",
+    searchTerms: [
+      "Coloso del Parque",
+      "Newell's",
+      "Av. Int. Morcillo 2501",
+      "28VQ+HC",
+    ],
+    latitude: -32.9560625,
+    longitude: -60.6614375,
   },
   {
-    id: "plaza-serrano",
-    name: "Plaza Serrano",
-    area: "Palermo, Buenos Aires",
-    searchTerms: ["Plazoleta Julio Cortázar", "Palermo Soho"],
+    id: "riomio",
+    name: "Río Mío",
+    area: "Rosario, Santa Fe",
+    searchTerms: [
+      "Rio Mio Restaurant",
+      "Riomío",
+      "Arturo Illia 1890",
+      "3983+PC",
+    ],
+    latitude: -32.9331875,
+    longitude: -60.6464375,
   },
 ] as const;
 
 export const parkingOptions: readonly ParkingOption[] = [
   {
-    id: "private-palermo-courtyard",
-    destinationId: "plaza-italia",
-    title: "Palermo courtyard space",
-    address: "Fictitious address near Plaza Italia",
-    destinationDistanceMeters: 180,
-    kind: "private_space",
-    note: "Covered demo space for a compact vehicle.",
-  },
-  {
-    id: "traditional-borges-garage",
-    destinationId: "plaza-italia",
-    title: "Borges parking guidance",
-    address: "Fictitious location on Borges Street",
-    destinationDistanceMeters: 320,
+    id: "osm-parking-corrientes",
+    destinationId: "monumento-bandera",
+    title: "Parking Corrientes",
+    address: "Corrientes · Rosario",
+    destinationDistanceMeters: 1_130,
     kind: "traditional_parking",
-    note: "Operator details and access are illustrative only.",
+    note: "Registrado en OpenStreetMap (node 5810155053). Vigencia y operación no verificadas.",
+    latitude: -32.9464,
+    longitude: -60.64237,
+    osmElement: { type: "node", id: "5810155053" },
   },
   {
-    id: "street-thames-guidance",
-    destinationId: "plaza-italia",
-    title: "Thames street guidance",
-    address: "Fictitious reference area on Thames Street",
-    destinationDistanceMeters: 460,
-    kind: "street_recommendation",
-    note: "Always verify signs, restrictions, and local rules on arrival.",
-  },
-  {
-    id: "private-central-garage",
-    destinationId: "obelisco",
-    title: "Central private garage",
-    address: "Fictitious address near the Obelisco",
-    destinationDistanceMeters: 210,
-    kind: "private_space",
-    note: "Indoor demo space with an illustrative vehicle-height limit.",
-  },
-  {
-    id: "traditional-corrientes-parking",
-    destinationId: "obelisco",
-    title: "Corrientes parking guidance",
-    address: "Fictitious location on Corrientes Avenue",
-    destinationDistanceMeters: 290,
+    id: "osm-paraguay-parking",
+    destinationId: "monumento-bandera",
+    title: "Paraguay Parking",
+    address: "Rosario, Santa Fe",
+    destinationDistanceMeters: 1_260,
     kind: "traditional_parking",
-    note: "Opening hours and operator terms must be checked externally.",
+    note: "Registrado en OpenStreetMap (way 276767014). Vigencia y operación no verificadas.",
+    latitude: -32.94272,
+    longitude: -60.64221,
+    osmElement: { type: "way", id: "276767014" },
   },
   {
-    id: "private-soho-driveway",
-    destinationId: "plaza-serrano",
-    title: "Soho private driveway",
-    address: "Fictitious address near Plaza Serrano",
+    id: "osm-cartamarca",
+    destinationId: "riomio",
+    title: "Estacionamiento Cartamarca",
+    address: "Catamarca · Rosario",
+    destinationDistanceMeters: 600,
+    kind: "traditional_parking",
+    note: "Registrado en OpenStreetMap (node 5355902916). Vigencia y operación no verificadas.",
+    latitude: -32.93858,
+    longitude: -60.64729,
+    osmElement: { type: "node", id: "5355902916" },
+  },
+  {
+    id: "osm-pellegrini-parking",
+    destinationId: "estadio-marcelo-bielsa",
+    title: "Pellegrini Parking",
+    address: "Rosario, Santa Fe",
+    destinationDistanceMeters: 1_200,
+    kind: "traditional_parking",
+    note: "Registrado en OpenStreetMap (way 397523696). Vigencia y operación no verificadas.",
+    latitude: -32.95546,
+    longitude: -60.64858,
+    osmElement: { type: "way", id: "397523696" },
+  },
+  {
+    id: "osm-virasoro",
+    destinationId: "estadio-marcelo-bielsa",
+    title: "Estacionamiento en Virasoro",
+    address: "Virasoro · Rosario",
+    destinationDistanceMeters: 2_300,
+    kind: "traditional_parking",
+    note: "Registrado en OpenStreetMap (node 11071228605). Vigencia y operación no verificadas.",
+    latitude: -32.97011,
+    longitude: -60.64319,
+    osmElement: { type: "node", id: "11071228605" },
+  },
+  {
+    id: "demo-monumento-01",
+    destinationId: "monumento-bandera",
+    title: "Cochera ficticia cerca del Monumento",
+    address: "Ubicación inventada en la zona · Rosario",
     destinationDistanceMeters: 140,
     kind: "private_space",
-    note: "Uncovered demo space for a standard-size vehicle.",
+    note: "Marcador de demostración; no representa una cochera real.",
+    latitude: -32.9466,
+    longitude: -60.6301,
   },
   {
-    id: "street-serrano-guidance",
-    destinationId: "plaza-serrano",
-    title: "Serrano street guidance",
-    address: "Fictitious reference area near Plaza Serrano",
-    destinationDistanceMeters: 260,
-    kind: "street_recommendation",
-    note: "Always verify signs, restrictions, and local rules on arrival.",
+    id: "demo-estadio-01",
+    destinationId: "estadio-marcelo-bielsa",
+    title: "Cochera ficticia cerca del estadio",
+    address: "Ubicación inventada en la zona · Rosario",
+    destinationDistanceMeters: 150,
+    kind: "private_space",
+    note: "Marcador de demostración; disponibilidad no confirmada.",
+    latitude: -32.955,
+    longitude: -60.6606,
+  },
+  {
+    id: "demo-riomio-01",
+    destinationId: "riomio",
+    title: "Cochera ficticia cerca de Río Mío",
+    address: "Ubicación inventada en la zona · Rosario",
+    destinationDistanceMeters: 100,
+    kind: "private_space",
+    note: "Marcador de demostración; no representa una cochera real.",
+    latitude: -32.93245,
+    longitude: -60.64585,
   },
 ] as const;

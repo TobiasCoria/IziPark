@@ -1,5 +1,10 @@
 export { Action } from "./Action";
 export type { ActionProps } from "./Action";
+export { AnimatedPressable } from "./AnimatedPressable";
+export { AppIcon } from "./AppIcon";
+export type { AppIconName } from "./AppIcon";
+export { BrandMark } from "./BrandMark";
+export { Entrance } from "./Entrance";
 export { AppText } from "./AppText";
 export type { AppTextProps } from "./AppText";
 export { Screen } from "./Screen";
@@ -8,3 +13,5 @@ export { Surface } from "./Surface";
 export type { SurfaceProps } from "./Surface";
 export { TextField } from "./TextField";
 export type { TextFieldProps } from "./TextField";
+export { PaymentCardPreview } from "./PaymentCardPreview";
+export type { PaymentCardPreviewProps } from "./PaymentCardPreview";

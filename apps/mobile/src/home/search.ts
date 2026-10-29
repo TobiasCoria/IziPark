@@ -6,6 +6,14 @@ export interface SupplyPresentation {
   guidance: string;
 }
 
+export interface DataSourcePresentation {
+  badgeLabel: string;
+  cardGuidance: string;
+  detailTitle: string;
+  detailMessage: string;
+  sourceDetail: string;
+}
+
 interface DestinationMatch {
   destinationId: string;
   score: number;
@@ -13,16 +21,16 @@ interface DestinationMatch {
 
 const supplyPresentation = {
   private_space: {
-    label: "Reservable private demo",
-    guidance: "Demo reservation eligibility · No live availability",
+    label: "Cochera privada · demo",
+    guidance: "Ejemplo ficticio · Sin disponibilidad confirmada",
   },
   traditional_parking: {
-    label: "Traditional parking guidance",
-    guidance: "Information only · Payment handled externally",
+    label: "Estacionamiento tradicional",
+    guidance: "Solo informativo · Condiciones a confirmar con el operador",
   },
   street_recommendation: {
-    label: "Street parking guidance",
-    guidance: "Check local signs and public rules · Not reservable",
+    label: "Referencia de estacionamiento en calle",
+    guidance: "No reservable · Revisá la señalización y las normas locales",
   },
 } satisfies Record<ParkingSupplyKind, SupplyPresentation>;
 
@@ -31,7 +39,37 @@ export function normalizeDestinationQuery(value: string): string {
     .trim()
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
-    .toLocaleLowerCase("en-US");
+    .replace(/[’']/g, "")
+    .toLocaleLowerCase("en-US")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+export function suggestDestinations(
+  query: string,
+  availableDestinations: readonly Destination[],
+): Destination[] {
+  const normalizedQuery = normalizeDestinationQuery(query);
+
+  if (!normalizedQuery) {
+    return [...availableDestinations];
+  }
+
+  return availableDestinations
+    .map((destination) => ({
+      destination,
+      match: matchDestination(destination, normalizedQuery),
+    }))
+    .filter(
+      (entry): entry is { destination: Destination; match: DestinationMatch } =>
+        entry.match !== undefined,
+    )
+    .sort(
+      (left, right) =>
+        left.match.score - right.match.score ||
+        left.destination.name.localeCompare(right.destination.name, "es"),
+    )
+    .map(({ destination }) => destination);
 }
 
 export function searchParking(
@@ -75,6 +113,62 @@ export function getSupplyPresentation(
   return supplyPresentation[kind];
 }
 
+export function getDataSourcePresentation(
+  option: Pick<
+    ParkingOption,
+    "osmElement" | "dataSource" | "listingMode" | "locationApproximate"
+  >,
+): DataSourcePresentation {
+  if (option.osmElement) {
+    const { type, id } = option.osmElement;
+
+    return {
+      badgeLabel: "OpenStreetMap",
+      cardGuidance:
+        "Registro OSM · ubicación, operación y disponibilidad sin verificar",
+      detailTitle: "Registro sin validar",
+      detailMessage:
+        "El lugar figura en OpenStreetMap. Su ubicación y sus datos pueden estar desactualizados; no confirmamos que opere, tenga disponibilidad ni precios vigentes.",
+      sourceDetail: `OpenStreetMap · ${type} ${id}`,
+    };
+  }
+
+  if (option.dataSource === "host") {
+    const reservable = option.listingMode === "reservable";
+    return {
+      badgeLabel: "Anfitrión · demo",
+      cardGuidance: reservable
+        ? "Publicación aprobada en demo · disponibilidad y ubicación sin verificar"
+        : "Publicación de anfitrión · solo informativa",
+      detailTitle: "Publicación de anfitrión · demostración",
+      detailMessage: reservable
+        ? "La publicación pasó una aprobación simulada. No confirma identidad, disponibilidad ni ubicación exacta, y todavía no permite completar una reserva real."
+        : "Esta ficha está publicada solo como información. No se puede reservar desde Izipark.",
+      sourceDetail: "Anfitrión Izipark · publicación de demostración",
+    };
+  }
+
+  if (option.dataSource === "catalog") {
+    return {
+      badgeLabel: "Catálogo Izipark",
+      cardGuidance: "Referencia informativa · datos y operación a confirmar",
+      detailTitle: "Ficha informativa del catálogo",
+      detailMessage:
+        "Esta referencia se incorporó manualmente al catálogo para orientar la búsqueda. Izipark no confirma que opere, tenga disponibilidad ni precios vigentes.",
+      sourceDetail: "Catálogo Izipark · carga demostrativa",
+    };
+  }
+
+  return {
+    badgeLabel: "Dato ficticio",
+    cardGuidance: "Ejemplo de demostración · no representa una cochera real",
+    detailTitle: "Dato ficticio de demostración",
+    detailMessage:
+      "La ubicación y los datos de esta opción son inventados para la demostración. No representa un estacionamiento real ni se puede reservar.",
+    sourceDetail: "Demostración · ubicación inventada",
+  };
+}
+
 function matchDestination(
   destination: Destination,
   normalizedQuery: string,
@@ -111,6 +205,13 @@ function getTextMatchScore(
 
   if (candidate.includes(query)) {
     return 4 + sourcePenalty;
+  }
+
+  const queryTerms = query.split(" ").filter(Boolean);
+  const candidateTerms = new Set(candidate.split(" ").filter(Boolean));
+
+  if (queryTerms.every((term) => candidateTerms.has(term))) {
+    return 6 + sourcePenalty;
   }
 
   return undefined;

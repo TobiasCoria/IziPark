@@ -4,7 +4,14 @@ import type { TextProps } from "react-native";
 import { colors, typography } from "../theme";
 import type { TextVariant } from "../theme";
 
-type TextColor = "default" | "muted" | "primary" | "onPrimary";
+type TextColor =
+  | "default"
+  | "muted"
+  | "primary"
+  | "accent"
+  | "onPrimary"
+  | "onPrimaryMuted"
+  | "disabled";
 
 export interface AppTextProps extends TextProps {
   variant?: TextVariant;
@@ -15,7 +22,10 @@ const textColors: Record<TextColor, string> = {
   default: colors.text,
   muted: colors.textMuted,
   primary: colors.primary,
+  accent: colors.accent,
   onPrimary: colors.onPrimary,
+  onPrimaryMuted: colors.onPrimaryMuted,
+  disabled: colors.disabledText,
 };
 
 export function AppText({

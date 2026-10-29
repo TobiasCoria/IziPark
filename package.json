@@ -11,6 +11,9 @@
     "apps/*"
   ],
   "scripts": {
+    "supabase:start": "supabase start",
+    "supabase:stop": "supabase stop",
+    "supabase:status": "supabase status",
     "build": "npm run build --workspaces --if-present",
     "format:check": "prettier . --check",
     "lint": "eslint .",
@@ -28,8 +31,14 @@
     "@types/react": "~19.2.4",
     "eslint": "latest",
     "prettier": "latest",
+    "supabase": "^2.122.0",
     "typescript": "latest",
     "typescript-eslint": "latest",
     "vitest": "latest"
+  },
+  "dependencies": {
+    "expo": "~57.0.26",
+    "react": "19.2.3",
+    "react-native": "0.86.3"
   }
 }

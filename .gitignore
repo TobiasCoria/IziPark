@@ -7,3 +7,7 @@ node_modules/
 .env
 .env.*
 !.env.example
+
+# Expo prebuild output accidentally created at the monorepo root.
+/android/
+/app.json
