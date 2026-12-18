@@ -6,7 +6,8 @@ export type DemoFinanceMovementType = "earning" | "withdrawal";
 
 export interface DemoPayoutMethod {
   label: string;
-  alias: string;
+  alias?: string;
+  cbuLastFour?: string;
   updatedAt: string;
 }
 
@@ -57,6 +58,19 @@ export async function saveDemoHostFinance(
   );
 }
 
+export function getAvailableHostBalance(finance: DemoHostFinance): number {
+  const availableEarnings = finance.movements
+    .filter(
+      (movement) =>
+        movement.type === "earning" && movement.status === "available",
+    )
+    .reduce((total, movement) => total + movement.amountArs, 0);
+  const withdrawals = finance.movements
+    .filter((movement) => movement.type === "withdrawal")
+    .reduce((total, movement) => total + movement.amountArs, 0);
+  return Math.max(0, availableEarnings - withdrawals);
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
@@ -65,7 +79,9 @@ function isPayoutMethod(value: unknown): value is DemoPayoutMethod {
   if (!isRecord(value)) return false;
   return (
     typeof value.label === "string" &&
-    typeof value.alias === "string" &&
+    (typeof value.alias === "string" ||
+      (typeof value.cbuLastFour === "string" &&
+        /^\d{4}$/.test(value.cbuLastFour))) &&
     typeof value.updatedAt === "string"
   );
 }

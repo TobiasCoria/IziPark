@@ -1,57 +1,71 @@
 import { useEffect, useState } from "react";
-import { Linking, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 
-import { Action, AppIcon, AppText, Screen, Surface } from "../components";
+import { Action, AppIcon, AppText, Entrance, Screen, Surface } from "../components";
 import { parkingOptions } from "../home/fixtures";
 import type { ParkingOption } from "../home/fixtures";
 import { ParkingRatingSummary } from "../home/ParkingRatingSummary";
-import type { ParkingReviewItem } from "@izipark/contracts";
 import {
+  getAvailabilityReportNote,
   getDataSourcePresentation,
   getSupplyPresentation,
 } from "../home/search";
 import { colors, radii, spacing } from "../theme";
+import { darkColors } from "../theme/tokens";
+import { useAppExperience } from "./AppExperience";
 import { DemoQuoteSection } from "./DemoQuoteSection";
 import { useAuth } from "../auth/AuthProvider";
 import { loadClientFavoriteIds, saveClientFavoriteIds } from "./clientFeedback";
 import { loadParkingRatingSummary } from "./parkingRatings";
 import { loadDemoHostSpots } from "./demoHostSpots";
-import { toParkingOption } from "./hostSpotCatalog";
+import { loadApprovedHostCatalog, toParkingOption } from "./hostSpotCatalog";
 import type { RootStackScreenProps } from "./types";
 
 export function ParkingOptionDetailScreen({
   navigation,
   route,
 }: RootStackScreenProps<"ParkingOptionDetail">) {
+  const { darkMode } = useAppExperience();
+  const providedOption = route.params.option;
   const staticOption = parkingOptions.find(
     ({ id }) => id === route.params.optionId,
   );
   const { session } = useAuth();
   const [isFavorite, setIsFavorite] = useState(false);
+  const [detailsExpanded, setDetailsExpanded] = useState(false);
   const [ratingSummary, setRatingSummary] = useState<{
     average?: number;
     count: number;
   }>({ count: 0 });
-  const [ratingReviews, setRatingReviews] = useState<ParkingReviewItem[]>([]);
   const [hostOption, setHostOption] = useState<ParkingOption | null>(null);
-  const [lookupComplete, setLookupComplete] = useState(Boolean(staticOption));
+  const [lookupComplete, setLookupComplete] = useState(
+    Boolean(staticOption || providedOption),
+  );
 
   useEffect(() => {
     let active = true;
-    if (staticOption) {
+    if (staticOption || providedOption) {
       setHostOption(null);
       setLookupComplete(true);
-      return;
+      return () => {
+        active = false;
+      };
     }
     setLookupComplete(false);
-    void loadDemoHostSpots()
-      .then((spots) => {
+    void Promise.all([loadDemoHostSpots(), loadApprovedHostCatalog()])
+      .then(([spots, catalog]) => {
         if (!active) return;
         const spot = spots.find(
-          ({ id, status }) =>
-            id === route.params.optionId && status === "approved",
+          ({ id, status, storage }) =>
+            id === route.params.optionId &&
+            status === "approved" &&
+            storage !== "supabase",
         );
-        setHostOption(spot ? toParkingOption(spot) : null);
+        setHostOption(
+          spot
+            ? toParkingOption(spot)
+            : (catalog.find(({ id }) => id === route.params.optionId) ?? null),
+        );
         setLookupComplete(true);
       })
       .catch(() => {
@@ -60,9 +74,9 @@ export function ParkingOptionDetailScreen({
     return () => {
       active = false;
     };
-  }, [route.params.optionId, staticOption]);
+  }, [route.params.optionId, staticOption, providedOption]);
 
-  const option = staticOption ?? hostOption;
+  const option = providedOption ?? staticOption ?? hostOption;
   const refreshRatings = () => {
     if (!option) return;
     void loadParkingRatingSummary(option.id).then((summary) => {
@@ -71,7 +85,6 @@ export function ParkingOptionDetailScreen({
         average: summary.average ?? undefined,
         count: summary.count,
       });
-      setRatingReviews(summary.reviews);
     });
   };
   useEffect(() => {
@@ -127,8 +140,14 @@ export function ParkingOptionDetailScreen({
       ? "Solo informativa"
       : isOsmRecord
         ? "Sin confirmar"
-        : option.dataSource === "host" && option.listingMode === "reservable"
-          ? "No verificada"
+        : (option.dataSource === "host" ||
+              option.dataSource === "verified_catalog") &&
+            option.listingMode === "reservable"
+          ? option.availabilityReport?.fresh
+            ? "Reporte del anfitrión · hasta 10 min"
+            : option.availabilityReport
+              ? "Último reporte vencido"
+              : "Sin confirmar"
           : "No disponible";
   const price = getPriceSummary(option, isOsmRecord);
   const toggleFavorite = async () => {
@@ -146,35 +165,46 @@ export function ParkingOptionDetailScreen({
 
   return (
     <Screen scrollable contentStyle={styles.content}>
-      <Surface elevated style={styles.hero}>
+      <Surface elevated style={[styles.hero, darkMode && styles.heroDark]}>
         <View style={styles.heroTopline}>
-          <View style={styles.heroIcon}>
+          <View style={[styles.heroIcon, darkMode && styles.heroIconDark]}>
             <AppIcon
               name={option.kind === "street_recommendation" ? "pin" : "garage"}
               size={29}
-              color={colors.primary}
+              color={darkMode ? darkColors.primaryText : colors.primary}
             />
           </View>
           <View style={styles.heroCopy}>
-            <AppText
-              color="onPrimaryMuted"
-              variant="caption"
-              style={styles.eyebrow}
-            >
+            <AppText color="primary" variant="caption" style={styles.eyebrow}>
               DETALLE DE LA OPCIÓN
             </AppText>
             <AppText
-              color="onPrimary"
+              color="default"
               variant="title"
               numberOfLines={2}
               style={styles.name}
             >
               {option.title}
             </AppText>
+            <View style={styles.heroAddress}>
+              <AppIcon
+                name="pin"
+                size={13}
+                color={darkMode ? darkColors.textMuted : colors.textMuted}
+              />
+              <AppText color="muted" variant="caption" numberOfLines={2}>
+                {option.address}
+              </AppText>
+            </View>
           </View>
         </View>
         <View style={styles.heroChips}>
-          <View style={styles.heroChip}>
+          <ParkingRatingSummary
+            average={ratingSummary.average ?? option.ratingSummary?.average}
+            count={ratingSummary.count || option.ratingSummary?.count || 0}
+            compact
+          />
+          <View style={[styles.heroChip, darkMode && styles.heroChipDark]}>
             <AppIcon
               name={option.kind === "street_recommendation" ? "pin" : "garage"}
               size={14}
@@ -188,18 +218,9 @@ export function ParkingOptionDetailScreen({
               {supply.label}
             </AppText>
           </View>
-          <View
-            style={[
-              styles.heroChip,
-              isOsmRecord ? styles.osmChip : styles.demoChip,
-            ]}
-          >
-            <View style={[styles.sourceDot, isOsmRecord && styles.osmDot]} />
-            <AppText
-              color={isOsmRecord ? "default" : "primary"}
-              variant="caption"
-              style={styles.heroChipText}
-            >
+          <View style={[styles.heroChip, darkMode && styles.heroChipDark]}>
+            <AppIcon name="info" size={14} color={darkMode ? darkColors.textMuted : colors.textMuted} />
+            <AppText color="muted" variant="caption" style={styles.heroChipText}>
               {dataSource.badgeLabel}
             </AppText>
           </View>
@@ -210,76 +231,142 @@ export function ParkingOptionDetailScreen({
         <FactCard
           icon="pin"
           label="Distancia"
-          value={`${formatDistance(option.destinationDistanceMeters)} aprox.`}
-          tone="green"
+          value={
+            option.distanceSource === "walking_route"
+              ? `${formatDistance(option.destinationDistanceMeters)} caminando`
+              : `${formatDistance(option.destinationDistanceMeters)} aprox. en línea recta`
+          }
+          darkMode={darkMode}
         />
-        <FactCard
-          icon="info"
-          label="Disponibilidad"
-          value={availability}
-          tone={isOsmRecord ? "blue" : "amber"}
-        />
-        <FactCard
-          icon="payment-card"
-          label="Precio"
-          value={price}
-          tone="amber"
-        />
-        <FactCard
-          icon="garage"
-          label="Modalidad"
-          value={supply.label}
-          tone="green"
-        />
+        <FactCard icon="info" label="Disponibilidad" value={availability} darkMode={darkMode} />
+        <FactCard icon="payment-card" label="Precio" value={price} darkMode={darkMode} />
+        <FactCard icon="garage" label="Modalidad" value={supply.label} darkMode={darkMode} />
       </View>
 
-      <Surface style={styles.addressCard}>
-        <View style={styles.addressIcon}>
-          <AppIcon name="pin" size={22} color={colors.onPrimary} />
-        </View>
-        <View style={styles.addressCopy}>
-          <AppText color="muted" variant="caption">
-            DIRECCIÓN O REFERENCIA
-          </AppText>
-          <AppText variant="label">{option.address}</AppText>
-          {option.locationApproximate ? (
-            <AppText color="muted" variant="caption">
-              Punto aproximado de zona; no es la ubicación exacta.
-            </AppText>
-          ) : null}
-        </View>
-      </Surface>
-
-      <Surface
-        style={[
-          styles.sourceNotice,
-          isOsmRecord ? styles.osmNotice : styles.demoNotice,
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Ir a ${option.title} desde tu ubicación`}
+        onPress={() =>
+          navigation.navigate("Home", {
+            navigateToOptionId: option.id,
+            startNavigation: true,
+          })
+        }
+        style={({ pressed }) => [
+          styles.goThereButton,
+          darkMode && styles.goThereButtonDark,
+          pressed && styles.goThereButtonPressed,
         ]}
       >
-        <View style={styles.noticeHeading}>
-          <View
-            style={[
-              styles.noticeIcon,
-              isOsmRecord ? styles.osmNoticeIcon : styles.demoNoticeIcon,
-            ]}
-          >
-            <AppIcon
-              name="info"
-              size={16}
-              color={isOsmRecord ? colors.mapDestination : colors.primary}
-            />
-          </View>
-          <View style={styles.noticeTitleCopy}>
-            <AppText variant="label">{dataSource.detailTitle}</AppText>
-            <AppText color="muted" variant="caption">
-              {isOsmRecord ? "Fuente: OpenStreetMap" : dataSource.badgeLabel}
-            </AppText>
-          </View>
-        </View>
-        <AppText color="muted" variant="caption" style={styles.noticeMessage}>
-          {dataSource.detailMessage}
+        <AppIcon name="locate" size={19} color={darkMode ? darkColors.background : "#FFFFFF"} />
+        <AppText
+          color="default"
+          variant="label"
+          style={[styles.goThereButtonText, darkMode && styles.goThereButtonTextDark]}
+        >
+          Ir
         </AppText>
-      </Surface>
+      </Pressable>
+
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: detailsExpanded }}
+        onPress={() => setDetailsExpanded((expanded) => !expanded)}
+        style={[
+          styles.moreDetailsButton,
+          darkMode && styles.moreDetailsButtonDark,
+        ]}
+      >
+        <AppIcon
+          name="info"
+          size={17}
+          color={darkMode ? darkColors.primaryText : colors.primary}
+        />
+        <AppText color="default" variant="label" style={styles.moreDetailsText}>
+          {detailsExpanded ? "Menos detalles" : "Más detalles"}
+        </AppText>
+        <AppIcon
+          name={detailsExpanded ? "chevron-up" : "chevron-down"}
+          size={18}
+          color={darkMode ? darkColors.primaryText : colors.primary}
+        />
+      </Pressable>
+
+      {detailsExpanded ? (
+        <Entrance>
+          {option.locationApproximate ? (
+            <Surface style={styles.addressCard}>
+              <View style={styles.addressCopy}>
+                <AppText color="muted" variant="caption">
+                  UBICACIÓN APROXIMADA
+                </AppText>
+                <AppText variant="label">
+                  El punto marca la zona de referencia, no una entrada exacta.
+                </AppText>
+              </View>
+            </Surface>
+          ) : null}
+
+          {option.availabilityReport ? (
+            <Surface style={styles.addressCard}>
+              <View style={styles.addressCopy}>
+                <AppText color="muted" variant="caption">
+                  ORIGEN Y VIGENCIA
+                </AppText>
+                <AppText variant="label">
+                  {getAvailabilityReportNote(option.availabilityReport)}
+                </AppText>
+              </View>
+            </Surface>
+          ) : null}
+
+      {option.dataSource !== "google_places" ? (
+        <Surface
+          style={[
+            styles.sourceNotice,
+            isOsmRecord ? styles.osmNotice : styles.demoNotice,
+            darkMode &&
+              (isOsmRecord ? styles.osmNoticeDark : styles.demoNoticeDark),
+          ]}
+        >
+          <View style={styles.noticeHeading}>
+            <View
+              style={[
+                styles.noticeIcon,
+                isOsmRecord ? styles.osmNoticeIcon : styles.demoNoticeIcon,
+              ]}
+            >
+              <AppIcon
+                name="info"
+                size={16}
+                color={
+                  isOsmRecord
+                    ? darkMode
+                      ? darkColors.mapDestination
+                      : colors.mapDestination
+                    : darkMode
+                      ? darkColors.primaryText
+                      : colors.primary
+                }
+              />
+            </View>
+            <View style={styles.noticeTitleCopy}>
+              <AppText variant="label">{dataSource.detailTitle}</AppText>
+              <AppText color="muted" variant="caption">
+                {isOsmRecord ? "Datos de referencia · no verificados" : dataSource.badgeLabel}
+              </AppText>
+            </View>
+          </View>
+          <AppText color="muted" variant="caption" style={styles.noticeMessage}>
+            {dataSource.detailMessage}
+          </AppText>
+          {isOsmRecord ? (
+            <AppText color="muted" variant="caption" style={styles.attribution}>
+              Datos comunitarios © OpenStreetMap contributors.
+            </AppText>
+          ) : null}
+        </Surface>
+      ) : null}
 
       <Action
         label={
@@ -300,45 +387,6 @@ export function ParkingOptionDetailScreen({
           })
         }
       />
-      <Surface style={styles.sourceNotice}>
-        <View style={styles.noticeHeading}>
-          <View style={styles.noticeIcon}>
-            <AppIcon name="info" size={16} color={colors.primary} />
-          </View>
-          <View style={styles.noticeTitleCopy}>
-            <AppText variant="label">Opiniones de clientes</AppText>
-            <ParkingRatingSummary
-              average={ratingSummary.average ?? option.ratingSummary?.average}
-              count={ratingSummary.count || option.ratingSummary?.count || 0}
-              compact
-            />
-          </View>
-        </View>
-        <AppText color="muted" variant="caption" style={styles.noticeMessage}>
-          La opinión se habilitará al completar una estadía. El promedio y los
-          comentarios solo contarán experiencias verificadas.
-        </AppText>
-        {ratingReviews.length ? (
-          <View style={styles.reviewsList}>
-            {ratingReviews.slice(0, 3).map((review) => (
-              <View key={review.reviewId} style={styles.reviewItem}>
-                <View style={styles.reviewItemHeading}>
-                  <ParkingRatingSummary
-                    average={review.stars}
-                    count={1}
-                    compact
-                  />
-                  <AppText color="primary" variant="caption">
-                    ESTADÍA VERIFICADA
-                  </AppText>
-                </View>
-                {review.comment ? <AppText>{review.comment}</AppText> : null}
-              </View>
-            ))}
-          </View>
-        ) : null}
-      </Surface>
-
       {option.hostDetails ? (
         <Surface style={styles.hostDetails}>
           <View style={styles.sectionHeading}>
@@ -377,6 +425,16 @@ export function ParkingOptionDetailScreen({
             label="Restricciones"
             value={option.hostDetails.restrictions || "No informadas"}
           />
+          {option.hostDetails.maxVehicleLengthCm != null || option.hostDetails.maxVehicleWidthCm != null || option.hostDetails.maxVehicleHeightCm != null ? (
+            <InlineInfo
+              label="Límites declarados por el anfitrión"
+              value={[
+                option.hostDetails.maxVehicleLengthCm != null ? `largo ${option.hostDetails.maxVehicleLengthCm} cm` : null,
+                option.hostDetails.maxVehicleWidthCm != null ? `ancho ${option.hostDetails.maxVehicleWidthCm} cm` : null,
+                option.hostDetails.maxVehicleHeightCm != null ? `altura ${option.hostDetails.maxVehicleHeightCm} cm` : null,
+              ].filter(Boolean).join(" · ")}
+            />
+          ) : null}
           {option.hostDetails.description ? (
             <View style={styles.descriptionBox}>
               <AppText color="muted" variant="caption">
@@ -408,16 +466,7 @@ export function ParkingOptionDetailScreen({
         </Surface>
       ) : null}
 
-      {option.osmElement ? (
-        <Action
-          label="Ver registro en OpenStreetMap"
-          onPress={() =>
-            void Linking.openURL(
-              `https://www.openstreetmap.org/${option.osmElement?.type}/${option.osmElement?.id}`,
-            )
-          }
-          variant="secondary"
-        />
+        </Entrance>
       ) : null}
       <Action
         label="Volver a los resultados"
@@ -432,39 +481,26 @@ function FactCard({
   icon,
   label,
   value,
-  tone,
+  darkMode,
 }: {
   icon: "pin" | "info" | "payment-card" | "garage";
   label: string;
   value: string;
-  tone: "green" | "blue" | "amber";
+  darkMode: boolean;
 }) {
-  const iconColor =
-    tone === "blue"
-      ? colors.mapDestination
-      : tone === "amber"
-        ? colors.accent
-        : colors.primary;
   return (
-    <Surface
-      style={[
-        styles.factCard,
-        tone === "green"
-          ? styles.factGreen
-          : tone === "blue"
-            ? styles.factBlue
-            : styles.factAmber,
-      ]}
-    >
-      <View style={styles.factIcon}>
-        <AppIcon name={icon} size={17} color={iconColor} />
+    <Surface style={[styles.factCard, darkMode && styles.factCardDark]}>
+      <View style={[styles.factIcon, darkMode && styles.factIconDark]}>
+        <AppIcon name={icon} size={16} color={darkMode ? darkColors.primaryText : colors.primary} />
       </View>
-      <AppText color="muted" variant="caption" style={styles.factLabel}>
-        {label}
-      </AppText>
-      <AppText variant="label" numberOfLines={2} style={styles.factValue}>
-        {value}
-      </AppText>
+      <View style={styles.factCopy}>
+        <AppText color="muted" variant="caption" style={styles.factLabel}>
+          {label}
+        </AppText>
+        <AppText variant="label" numberOfLines={2} style={styles.factValue}>
+          {value}
+        </AppText>
+      </View>
     </Surface>
   );
 }
@@ -496,14 +532,31 @@ function InlineInfo({ label, value }: { label: string; value: string }) {
 }
 
 function getPriceSummary(option: ParkingOption, isOsmRecord: boolean) {
-  if (option.hostDetails && option.listingMode === "reservable")
-    return `ARS ${option.hostDetails.hourlyRate}/h · ${option.hostDetails.weeklyRate}/sem`;
+  if (option.hostDetails && option.listingMode === "reservable") {
+    const hourly = Number(option.hostDetails.hourlyRate);
+    const weekly = Number(option.hostDetails.weeklyRate);
+    const rates = [
+      Number.isFinite(hourly) && hourly > 0 ? `${formatARS(hourly)}/h` : null,
+      Number.isFinite(weekly) && weekly > 0 ? `${formatARS(weekly)}/sem` : null,
+    ].filter((value): value is string => Boolean(value));
+    return rates.length
+      ? `${rates.join(" · ")} · tarifa declarada`
+      : "Tarifa no informada";
+  }
   if (option.id === "osm-cartamarca" || option.id === "demo-riomio-01")
     return "ARS 7.000/h · 200.000/7 días*";
   if (isOsmRecord) return "No informado";
   return option.listingMode === "informational"
     ? "No informado"
     : "Sin precio real";
+}
+
+function formatARS(amount: number) {
+  return new Intl.NumberFormat("es-AR", {
+    style: "currency",
+    currency: "ARS",
+    maximumFractionDigits: 0,
+  }).format(amount);
 }
 
 function formatDistance(distanceMeters: number): string {
@@ -528,25 +581,36 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primaryMuted,
   },
   hero: {
-    gap: spacing.md,
-    padding: spacing.xl,
-    borderColor: colors.primaryPressed,
-    borderRadius: 26,
-    backgroundColor: colors.primaryPressed,
+    gap: spacing.sm,
+    padding: spacing.lg,
+    borderColor: colors.resultCardBorder,
+    borderRadius: radii.xxl,
+    backgroundColor: colors.surface,
+  },
+  heroDark: {
+    backgroundColor: darkColors.surface,
+    borderColor: darkColors.resultCardBorder,
   },
   heroTopline: { flexDirection: "row", alignItems: "center", gap: spacing.md },
   heroIcon: {
-    width: 58,
-    height: 58,
+    width: 46,
+    height: 46,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 20,
-    backgroundColor: colors.surface,
+    borderRadius: 15,
+    backgroundColor: colors.primaryMuted,
   },
+  heroIconDark: { backgroundColor: darkColors.primaryMuted },
   heroCopy: { flex: 1, minWidth: 0, gap: spacing.xs },
-  eyebrow: { fontWeight: "800", letterSpacing: 1 },
+  eyebrow: { fontWeight: "800", letterSpacing: 1, color: colors.primary },
   name: { fontSize: 23, lineHeight: 28 },
-  heroChips: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+  heroAddress: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+    marginTop: 2,
+  },
+  heroChips: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs },
   heroChip: {
     minHeight: 32,
     flexDirection: "row",
@@ -556,53 +620,76 @@ const styles = StyleSheet.create({
     borderRadius: radii.full,
     backgroundColor: colors.surface,
   },
+  heroChipDark: { backgroundColor: darkColors.surface },
   heroChipText: { fontWeight: "700", fontSize: 11 },
-  osmChip: { backgroundColor: "#E2F0FA" },
-  demoChip: { backgroundColor: colors.accentMuted },
-  sourceDot: {
-    width: 7,
-    height: 7,
-    borderRadius: radii.full,
-    backgroundColor: colors.primary,
-  },
-  osmDot: { backgroundColor: colors.mapDestination },
-  factGrid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+  factGrid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs },
   factCard: {
     flexGrow: 1,
     flexBasis: "47%",
     minWidth: "47%",
-    gap: spacing.xs,
-    padding: spacing.md,
-    borderRadius: radii.lg,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.sm,
+    borderWidth: 1,
+    borderColor: colors.resultCardBorder,
+    borderRadius: radii.md,
+    backgroundColor: colors.surfaceMuted,
   },
-  factGreen: { backgroundColor: colors.primaryMuted, borderColor: "#B8D7C4" },
-  factBlue: { backgroundColor: "#E2F0FA", borderColor: "#B6D5EA" },
-  factAmber: { backgroundColor: colors.accentMuted, borderColor: "#F0D4A8" },
+  factCardDark: {
+    backgroundColor: darkColors.surfaceMuted,
+    borderColor: darkColors.resultCardBorder,
+  },
   factIcon: {
-    width: 32,
-    height: 32,
+    width: 28,
+    height: 28,
+    flexShrink: 0,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: radii.full,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.surfaceMuted,
   },
-  factLabel: { fontSize: 11 },
-  factValue: { minHeight: 38, fontSize: 14, lineHeight: 18 },
+  factIconDark: { backgroundColor: darkColors.surface },
+  factCopy: { flex: 1, minWidth: 0, gap: 1 },
+  factLabel: { fontSize: 10 },
+  factValue: { flex: 1, fontSize: 12, lineHeight: 15 },
   addressCard: {
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.md,
     backgroundColor: colors.surface,
   },
-  addressIcon: {
-    width: 44,
-    height: 44,
+  moreDetailsButton: {
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderWidth: 1,
+    borderColor: colors.resultCardBorder,
+    borderRadius: radii.lg,
+    backgroundColor: colors.surface,
+  },
+  moreDetailsButtonDark: {
+    borderColor: darkColors.border,
+    backgroundColor: darkColors.surfaceMuted,
+  },
+  moreDetailsText: { flex: 1 },
+  addressCopy: { flex: 1, minWidth: 0, gap: spacing.xs },
+  goThereButton: {
+    minHeight: 52,
+    flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 16,
+    gap: spacing.sm,
+    borderRadius: radii.lg,
     backgroundColor: colors.primary,
   },
-  addressCopy: { flex: 1, minWidth: 0, gap: spacing.xs },
+  goThereButtonDark: { backgroundColor: darkColors.primaryText },
+  goThereButtonPressed: { opacity: 0.82, transform: [{ scale: 0.99 }] },
+  goThereButtonText: { color: "#FFFFFF", fontWeight: "800" },
+  goThereButtonTextDark: { color: darkColors.background },
   sourceNotice: { gap: spacing.md },
   reviewsList: { gap: spacing.sm },
   reviewItem: {
@@ -611,14 +698,29 @@ const styles = StyleSheet.create({
     borderRadius: radii.md,
     backgroundColor: colors.surfaceMuted,
   },
+  reviewItemDark: { backgroundColor: darkColors.surfaceMuted },
   reviewItemHeading: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: spacing.sm,
   },
-  osmNotice: { backgroundColor: "#EAF4FB", borderColor: "#B6D5EA" },
-  demoNotice: { backgroundColor: colors.accentMuted, borderColor: "#F0D4A8" },
+  osmNotice: {
+    backgroundColor: colors.surfaceMuted,
+    borderColor: colors.border,
+  },
+  demoNotice: {
+    backgroundColor: colors.surfaceMuted,
+    borderColor: colors.border,
+  },
+  osmNoticeDark: {
+    backgroundColor: darkColors.surfaceMuted,
+    borderColor: darkColors.border,
+  },
+  demoNoticeDark: {
+    backgroundColor: darkColors.surfaceMuted,
+    borderColor: darkColors.border,
+  },
   noticeHeading: {
     flexDirection: "row",
     alignItems: "center",
@@ -631,10 +733,11 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderRadius: 14,
   },
-  osmNoticeIcon: { backgroundColor: colors.surface },
-  demoNoticeIcon: { backgroundColor: colors.surface },
+  osmNoticeIcon: { backgroundColor: colors.primaryMuted },
+  demoNoticeIcon: { backgroundColor: colors.primaryMuted },
   noticeTitleCopy: { flex: 1, gap: 2 },
   noticeMessage: { lineHeight: 19 },
+  attribution: { paddingTop: spacing.xs, fontSize: 10, lineHeight: 14 },
   hostDetails: { gap: spacing.md, backgroundColor: colors.surface },
   sectionHeading: {
     flexDirection: "row",

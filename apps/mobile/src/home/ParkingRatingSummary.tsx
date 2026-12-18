@@ -1,7 +1,9 @@
 import { StyleSheet, View } from "react-native";
 
-import { AppText } from "../components";
+import { AppIcon, AppText } from "../components";
 import { colors, radii, spacing } from "../theme";
+import { darkColors } from "../theme/tokens";
+import { useAppExperience } from "../navigation/AppExperience";
 
 export interface ParkingRatingSummaryProps {
   average?: number;
@@ -9,49 +11,48 @@ export interface ParkingRatingSummaryProps {
   compact?: boolean;
 }
 
-/** Shows verified review aggregates; listings without reviews are clearly unrated. */
+/** Renders only review aggregates backed by verified ratings. */
 export function ParkingRatingSummary({
   average,
   count,
   compact = false,
 }: ParkingRatingSummaryProps) {
+  const { darkMode } = useAppExperience();
   const hasReviews = count > 0 && Number.isFinite(average);
-  const safeAverage = hasReviews ? Math.max(0, Math.min(5, average ?? 0)) : 0;
+  if (!hasReviews) return null;
+  const safeAverage = Math.max(0, Math.min(5, average ?? 0));
   const filledStars = Math.round(safeAverage);
 
   return (
     <View
       accessibilityRole="summary"
-      accessibilityLabel={
-        hasReviews
-          ? `Calificación promedio ${safeAverage.toFixed(1)} de 5, ${count} opiniones verificadas`
-          : "Aún sin calificaciones verificadas"
-      }
-      style={[styles.container, compact && styles.compact]}
+      accessibilityLabel={`Calificación promedio ${safeAverage.toFixed(1)} de 5, ${count} opiniones verificadas`}
+      style={[
+        styles.container,
+        darkMode && styles.containerDark,
+        compact && styles.compact,
+      ]}
     >
-      {hasReviews ? (
-        <>
-          <AppText color="accent" variant="label" style={styles.stars}>
-            {"★".repeat(filledStars)}
-            {"☆".repeat(5 - filledStars)}
-          </AppText>
-          <AppText variant="label" style={styles.average}>
-            {safeAverage.toFixed(1)}
-          </AppText>
-          <AppText color="muted" variant="caption">
-            ({count})
-          </AppText>
-        </>
-      ) : (
-        <>
-          <AppText color="accent" variant="label" style={styles.stars}>
-            ☆☆☆☆☆
-          </AppText>
-          <AppText color="muted" variant="caption">
-            Nuevo · sin calificaciones
-          </AppText>
-        </>
-      )}
+      <View style={styles.starRow}>
+        {Array.from({ length: 5 }, (_, index) => {
+          const filled = index < filledStars;
+          return (
+            <AppIcon
+              key={index}
+              name="star"
+              size={compact ? 12 : 14}
+              color={darkMode ? darkColors.accent : colors.accentStrong}
+              filled={filled}
+            />
+          );
+        })}
+      </View>
+      <AppText variant="label" style={styles.average}>
+        {safeAverage.toFixed(1)}
+      </AppText>
+      <AppText color="muted" variant="caption">
+        ({count})
+      </AppText>
     </View>
   );
 }
@@ -67,7 +68,8 @@ const styles = StyleSheet.create({
     borderRadius: radii.full,
     backgroundColor: colors.accentMuted,
   },
+  containerDark: { backgroundColor: darkColors.accentMuted },
   compact: { minHeight: 26, paddingHorizontal: spacing.sm, gap: spacing.xs },
-  stars: { letterSpacing: 1, fontSize: 14 },
+  starRow: { flexDirection: "row", alignItems: "center", gap: 1 },
   average: { fontVariant: ["tabular-nums"] },
 });

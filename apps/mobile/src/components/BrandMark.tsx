@@ -1,21 +1,24 @@
-import { Platform, StyleSheet, View } from "react-native";
+import { Image, Platform, StyleSheet, View } from "react-native";
 
 import { colors, radii } from "../theme";
-import { AppText } from "./AppText";
+import { darkColors } from "../theme/tokens";
+import { useAppExperience } from "../navigation/AppExperience";
 
-export function BrandMark() {
+export function BrandMark({ intro = false }: { intro?: boolean }) {
+  const { darkMode } = useAppExperience();
   return (
     <View
       accessible
       accessibilityLabel="Símbolo de Izipark"
       accessibilityRole="image"
-      style={styles.mark}
+      style={[styles.mark, darkMode && styles.markDark, intro && styles.markIntro]}
     >
-      <AppText color="onPrimary" variant="label" style={styles.letter}>
-        P
-      </AppText>
-      <View style={styles.pinTail} />
-      <View style={styles.pinDot} />
+      <Image
+        accessible={false}
+        source={require("../../assets/izipark-adaptive-foreground.png")}
+        resizeMode="contain"
+        style={styles.symbol}
+      />
     </View>
   );
 }
@@ -23,37 +26,27 @@ export function BrandMark() {
 const styles = StyleSheet.create({
   mark: {
     position: "relative",
-    width: 40,
-    height: 40,
+    width: 42,
+    height: 42,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: radii.md,
+    borderRadius: radii.lg,
     backgroundColor: colors.primary,
+    ...Platform.select({
+      ios: {
+        shadowColor: colors.primaryPressed,
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.17,
+        shadowRadius: 8,
+      },
+      android: { elevation: 2 },
+    }),
   },
-  letter: {
-    fontSize: 20,
-    lineHeight: 24,
-    fontWeight: "800",
-    fontFamily: Platform.select({ android: "sans-serif-rounded" }),
+  markDark: { backgroundColor: darkColors.primary },
+  markIntro: {
+    backgroundColor: "#3A61B3",
+    borderColor: "rgba(231,234,242,0.34)",
+    borderWidth: 1,
   },
-  pinTail: {
-    position: "absolute",
-    right: 1,
-    bottom: 0,
-    width: 7,
-    height: 7,
-    transform: [{ rotate: "45deg" }],
-    backgroundColor: colors.accentStrong,
-  },
-  pinDot: {
-    position: "absolute",
-    right: -2,
-    bottom: 0,
-    width: 12,
-    height: 12,
-    borderWidth: 2,
-    borderColor: colors.background,
-    borderRadius: radii.full,
-    backgroundColor: colors.accentStrong,
-  },
+  symbol: { width: 40, height: 40 },
 });

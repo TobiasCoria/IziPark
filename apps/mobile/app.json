@@ -3,11 +3,31 @@
     "name": "Izipark",
     "slug": "izipark",
     "scheme": "izipark",
+    "icon": "./assets/izipark-app-icon.png",
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Izipark usa tu ubicación para mostrar opciones de estacionamiento cercanas."
+        }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Izipark usa el micrófono cuando tocás el botón de voz para transcribir tu consulta.",
+          "speechRecognitionPermission": "Izipark usa el reconocimiento de voz del dispositivo para transcribir tu consulta."
+        }
+      ]
+    ],
     "ios": {
       "bundleIdentifier": "com.hito2026.izipark"
     },
     "android": {
-      "package": "com.hito2026.izipark"
+      "package": "com.hito2026.izipark",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/izipark-adaptive-foreground.png",
+        "backgroundColor": "#15533A"
+      }
     }
   }
 }

@@ -1,4 +1,4 @@
 <resources>
-  <color name="splashscreen_background">#FFFFFF</color>
-  <color name="colorPrimary">#023c69</color>
+  <color name="splashscreen_background">#F5F3ED</color>
+  <color name="colorPrimary">#15533A</color>
 </resources>

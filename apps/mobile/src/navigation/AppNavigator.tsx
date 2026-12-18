@@ -1,32 +1,33 @@
-import {
-  NavigationContainer,
-  createNavigationContainerRef,
-} from "@react-navigation/native";
+import { NavigationContainer } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { StyleSheet, View } from "react-native";
-import { useEffect, useState } from "react";
+import { Animated, Easing, StyleSheet, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
 
 import { useAuth } from "../auth/AuthProvider";
 import {
-  AnimatedPressable,
-  AppIcon,
   AppText,
   BrandMark,
   Screen,
+  useReducedMotion,
 } from "../components";
-import { colors, radii, spacing } from "../theme";
+import { colors, spacing } from "../theme";
+import { darkColors } from "../theme/tokens";
 import { AppExperienceProvider } from "./AppExperience";
+import { useAppExperience } from "./AppExperience";
 import { AccountHomeScreen } from "./AccountHomeScreen";
+import { MovementsScreen } from "./MovementsScreen";
 import { CustomerAccessScreen } from "./CustomerAccessScreen";
 import { EmailAuthScreen } from "./EmailAuthScreen";
 import { HomeScreen } from "./HomeScreen";
+import { MainMenuScreen } from "./MainMenuScreen";
+import { CopilotScreen } from "./CopilotScreen";
 import { HostSetupScreen } from "./HostSetupScreen";
 import { HostReviewScreen } from "./HostReviewScreen";
 import { HostHomeScreen } from "./HostHomeScreen";
 import { HostAccountScreen } from "./HostAccountScreen";
 import { HostPayoutsScreen } from "./HostPayoutsScreen";
+import { WalletScreen } from "./WalletScreen";
+import { isDemoHostAccountActive } from "./demoHostAccess";
 import { ParkingOptionDetailScreen } from "./ParkingOptionDetailScreen";
 import { ClientFavoritesScreen } from "./ClientFavoritesScreen";
 import { ReportIssueScreen } from "./ReportIssueScreen";
@@ -35,7 +36,6 @@ import { WelcomeScreen } from "./WelcomeScreen";
 import type { RootStackParamList } from "./types";
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
-const navigationRef = createNavigationContainerRef<RootStackParamList>();
 
 export function AppNavigator() {
   return (
@@ -47,38 +47,96 @@ export function AppNavigator() {
 
 function AppNavigatorContent() {
   const { loading, session } = useAuth();
-  const insets = useSafeAreaInsets();
-  const [currentRoute, setCurrentRoute] = useState("Home");
-  const [savedRole, setSavedRole] = useState<"customer" | "host" | "admin">(
-    "customer",
-  );
-  const [loadedRoleFor, setLoadedRoleFor] = useState<string | null>(null);
-
+  const [introVisible, setIntroVisible] = useState(true);
+  const introMotion = useRef(new Animated.Value(0)).current;
+  const reduceMotion = useReducedMotion();
+  const {
+    setHostAccountActive,
+    setActiveExperience,
+    darkMode,
+  } = useAppExperience();
+  const palette = darkMode ? darkColors : colors;
   useEffect(() => {
+    const timer = setTimeout(() => setIntroVisible(false), 1450);
+    if (reduceMotion) introMotion.setValue(1);
+    else {
+      Animated.timing(introMotion, {
+        toValue: 1,
+        duration: 620,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start();
+    }
+    return () => clearTimeout(timer);
+  }, [introMotion, reduceMotion]);
+  useEffect(() => {
+    if (loading) return;
     const userId = session?.user.id;
     if (!userId) {
-      setSavedRole("customer");
-      setLoadedRoleFor(null);
+      setHostAccountActive(false);
+      setActiveExperience("client");
       return;
     }
     let active = true;
-    void AsyncStorage.getItem(`izipark:active-role:${userId}`)
-      .then((role) => {
-        if (!active) return;
-        setSavedRole(
-          role === "admin" ? "admin" : role === "host" ? "host" : "customer",
-        );
-        setLoadedRoleFor(userId);
+    void isDemoHostAccountActive(userId)
+      .then((isActive) => {
+        if (active) {
+          setHostAccountActive(isActive);
+          if (!isActive) setActiveExperience("client");
+        }
       })
       .catch(() => {
-        if (active) setLoadedRoleFor(userId);
+        if (active) {
+          setHostAccountActive(false);
+          setActiveExperience("client");
+        }
       });
     return () => {
       active = false;
     };
-  }, [session?.user.id]);
+  }, [loading, session?.user.id, setHostAccountActive, setActiveExperience]);
+  if (introVisible) {
+    return (
+      <Screen contentStyle={styles.introScreen}>
+        <Animated.View
+          style={[
+            styles.introBrand,
+            {
+              opacity: introMotion.interpolate({
+                inputRange: [0, 1],
+                outputRange: [0.35, 1],
+              }),
+              transform: [
+                {
+                  scale: introMotion.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [0.92, 1],
+                  }),
+                },
+              ],
+            },
+          ]}
+        >
+          <View style={styles.introBrandMark}>
+            <BrandMark intro />
+          </View>
+          <AppText variant="display" style={styles.introWordmark}>
+            IZIPARK
+          </AppText>
+        </Animated.View>
+        <View style={styles.introRoute}>
+          <View style={styles.introRouteDot} />
+          <View style={styles.introRouteLine} />
+          <View style={[styles.introRouteDot, styles.introRouteDotGold]} />
+        </View>
+        <AppText variant="caption" style={styles.introTagline}>
+          Encontrá dónde estacionar.
+        </AppText>
+      </Screen>
+    );
+  }
 
-  if (loading || (session && loadedRoleFor !== session.user.id)) {
+  if (loading) {
     return (
       <Screen contentStyle={styles.loading}>
         <BrandMark />
@@ -87,69 +145,27 @@ function AppNavigatorContent() {
     );
   }
 
-  const updateCurrentRoute = () => {
-    const nextRoute = navigationRef.getCurrentRoute()?.name;
-    if (!nextRoute) return;
-    setCurrentRoute(nextRoute);
-    const role =
-      nextRoute === "HostReview"
-        ? "admin"
-        : nextRoute.startsWith("Host")
-          ? "host"
-          : ["Welcome", "Home", "AccountHome"].includes(nextRoute)
-            ? "customer"
-            : null;
-    if (role && session?.user.id) {
-      setSavedRole(role);
-      void AsyncStorage.setItem(`izipark:active-role:${session.user.id}`, role);
-    }
-  };
-  const customerRoutes = [
-    "Home",
-    "AccountHome",
-    "ParkingOptionDetail",
-    "ClientFavorites",
-    "ReportIssue",
-  ];
-  const hostRoutes = ["HostHome", "HostSetup", "HostAccount"];
-  const hostMode =
-    hostRoutes.includes(currentRoute) ||
-    currentRoute === "HostReview" ||
-    savedRole === "host" ||
-    savedRole === "admin";
-  const showTabs = hostMode
-    ? Boolean(session && hostRoutes.includes(currentRoute))
-    : Boolean(session && customerRoutes.includes(currentRoute));
-  const selectedTab = hostMode
-    ? currentRoute === "HostSetup"
-      ? "publications"
-      : currentRoute === "HostAccount"
-        ? "account"
-        : "home"
-    : currentRoute === "ClientFavorites" || currentRoute === "ReportIssue"
-      ? "help"
-      : currentRoute === "AccountHome" || currentRoute === "Welcome"
-        ? "account"
-        : "explore";
-
   return (
-    <NavigationContainer
-      ref={navigationRef}
-      onReady={updateCurrentRoute}
-      onStateChange={updateCurrentRoute}
-    >
-      <View style={styles.app}>
+    <NavigationContainer>
+      <View style={[styles.app, { backgroundColor: palette.background }]}>
         <View style={styles.navigator}>
           <Stack.Navigator
-            initialRouteName={
-              session
-                ? savedRole === "admin"
-                  ? "HostReview"
-                  : savedRole === "host"
-                    ? "HostHome"
-                    : "Home"
-                : "Welcome"
-            }
+            initialRouteName={session ? "Home" : "Welcome"}
+            screenOptions={{
+              animation: "slide_from_right",
+              contentStyle: { backgroundColor: palette.background },
+              headerStyle: { backgroundColor: palette.surface },
+              headerTintColor: darkMode
+                ? darkColors.primaryText
+                : colors.primary,
+              headerTitleStyle: {
+                color: palette.text,
+                fontWeight: "700",
+                letterSpacing: 0.2,
+              },
+              headerShadowVisible: false,
+              statusBarStyle: darkMode ? "light" : "dark",
+            }}
           >
             <Stack.Screen
               name="Welcome"
@@ -167,9 +183,31 @@ function AppNavigatorContent() {
               options={{ title: "Mi cuenta Izipark", headerShown: false }}
             />
             <Stack.Screen
+              name="Movements"
+              component={MovementsScreen}
+              options={{ title: "Movimientos", headerShown: false }}
+            />
+            <Stack.Screen
               name="Home"
               component={HomeScreen}
-              options={{ title: "Izipark", headerShown: false }}
+              options={{
+                title: "Izipark",
+                headerShown: false,
+                statusBarTranslucent: true,
+                statusBarStyle: darkMode ? "light" : "dark",
+                navigationBarTranslucent: true,
+                navigationBarColor: "transparent",
+              }}
+            />
+            <Stack.Screen
+              name="MainMenu"
+              component={MainMenuScreen}
+              options={{ title: "Accesos", headerShown: false }}
+            />
+            <Stack.Screen
+              name="Copilot"
+              component={CopilotScreen}
+              options={{ title: "Copilot Izipark", headerShown: false }}
             />
             <Stack.Screen
               name="PhoneAuth"
@@ -184,17 +222,44 @@ function AppNavigatorContent() {
             <Stack.Screen
               name="ParkingOptionDetail"
               component={ParkingOptionDetailScreen}
-              options={{ title: "Detalle de opción" }}
+              options={{
+                title: "Detalle de opción",
+                headerStyle: { backgroundColor: palette.surface },
+                headerTintColor: darkMode
+                  ? darkColors.primaryText
+                  : colors.primary,
+                headerTitleStyle: { color: palette.text, fontWeight: "700" },
+                headerShadowVisible: false,
+                contentStyle: { backgroundColor: palette.background },
+              }}
             />
             <Stack.Screen
               name="ClientFavorites"
               component={ClientFavoritesScreen}
-              options={{ title: "Mis favoritos" }}
+              options={{
+                title: "Mis favoritos",
+                headerStyle: { backgroundColor: palette.surface },
+                headerTintColor: darkMode
+                  ? darkColors.primaryText
+                  : colors.primary,
+                headerTitleStyle: { color: palette.text, fontWeight: "700" },
+                headerShadowVisible: false,
+                contentStyle: { backgroundColor: palette.background },
+              }}
             />
             <Stack.Screen
               name="ReportIssue"
               component={ReportIssueScreen}
-              options={{ title: "Reportar un problema" }}
+              options={{
+                title: "Reportar un problema",
+                headerStyle: { backgroundColor: palette.surface },
+                headerTintColor: darkMode
+                  ? darkColors.primaryText
+                  : colors.primary,
+                headerTitleStyle: { color: palette.text, fontWeight: "700" },
+                headerShadowVisible: false,
+                contentStyle: { backgroundColor: palette.background },
+              }}
             />
             <Stack.Screen
               name="HostSetup"
@@ -221,109 +286,15 @@ function AppNavigatorContent() {
               component={HostPayoutsScreen}
               options={{ title: "Cobros y retiros", headerShown: false }}
             />
+            <Stack.Screen
+              name="Wallet"
+              component={WalletScreen}
+              options={{ title: "Mi saldo", headerShown: false }}
+            />
           </Stack.Navigator>
         </View>
-        {showTabs ? (
-          <View
-            accessibilityLabel="Navegación principal"
-            style={[
-              styles.tabBar,
-              { paddingBottom: Math.max(insets.bottom, spacing.sm) },
-            ]}
-          >
-            {hostMode ? (
-              <>
-                <MainTab
-                  icon="garage"
-                  label="Inicio"
-                  selected={selectedTab === "home"}
-                  onPress={() => navigationRef.navigate("HostHome")}
-                />
-                <MainTab
-                  icon="list"
-                  label="Publicaciones"
-                  selected={selectedTab === "publications"}
-                  onPress={() => navigationRef.navigate("HostSetup")}
-                />
-                <MainTab
-                  icon="user"
-                  label="Mi cuenta"
-                  selected={selectedTab === "account"}
-                  onPress={() => navigationRef.navigate("HostAccount")}
-                />
-              </>
-            ) : (
-              <>
-                <MainTab
-                  icon="search"
-                  label="Explorar"
-                  selected={selectedTab === "explore"}
-                  onPress={() => navigationRef.navigate("Home")}
-                />
-                <MainTab
-                  icon="info"
-                  label="Ayuda"
-                  selected={selectedTab === "help"}
-                  onPress={() => navigationRef.navigate("ClientFavorites")}
-                />
-                <MainTab
-                  icon="user"
-                  label="Mi cuenta"
-                  selected={selectedTab === "account"}
-                  onPress={() =>
-                    navigationRef.navigate(session ? "AccountHome" : "Welcome")
-                  }
-                />
-              </>
-            )}
-          </View>
-        ) : null}
       </View>
     </NavigationContainer>
-  );
-}
-
-function MainTab({
-  icon,
-  label,
-  selected,
-  onPress,
-}: {
-  icon: "search" | "user" | "garage" | "list" | "info";
-  label: string;
-  selected: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <AnimatedPressable
-      accessibilityLabel={label}
-      accessibilityRole="tab"
-      accessibilityState={{ selected }}
-      onPress={onPress}
-      pressScale={0.96}
-      style={({ pressed }) => [
-        styles.tabButton,
-        selected && styles.tabButtonSelected,
-        pressed && styles.tabButtonPressed,
-      ]}
-    >
-      <View
-        style={[styles.tabIconBadge, selected && styles.tabIconBadgeSelected]}
-      >
-        <AppIcon
-          name={icon}
-          size={18}
-          color={selected ? colors.onPrimary : colors.primary}
-        />
-      </View>
-      <AppText
-        color="primary"
-        variant="caption"
-        style={selected ? styles.tabLabelSelected : styles.tabLabel}
-      >
-        {label}
-      </AppText>
-    </AnimatedPressable>
   );
 }
 
@@ -336,44 +307,48 @@ const styles = StyleSheet.create({
     justifyContent: "center" as const,
     gap: spacing.lg,
   },
-  tabBar: {
-    minHeight: 82,
+  introScreen: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing.lg,
+    backgroundColor: "#080817",
+  },
+  introBrand: {
+    alignItems: "center",
+    gap: spacing.md,
+  },
+  introBrandMark: {
+    padding: 4,
+    borderRadius: 18,
+    backgroundColor: "#E7EAF2",
+  },
+  introWordmark: {
+    color: "#E7EAF2",
+    fontSize: 30,
+    lineHeight: 36,
+    letterSpacing: 2.2,
+  },
+  introRoute: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-around",
-    gap: spacing.sm,
-    marginHorizontal: spacing.lg,
-    marginBottom: spacing.sm,
-    paddingHorizontal: spacing.sm,
-    paddingTop: spacing.sm,
-    borderWidth: 1,
-    borderColor: colors.resultCardBorder,
-    borderRadius: 26,
-    backgroundColor: colors.surface,
-    elevation: 6,
+    justifyContent: "center",
+    width: 76,
+    gap: 5,
+    marginTop: spacing.sm,
   },
-  tabButton: {
+  introRouteDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: "#4FA3FF",
+  },
+  introRouteDotGold: { backgroundColor: "#E5C56C" },
+  introRouteLine: {
     flex: 1,
-    minHeight: 64,
-    flexDirection: "column",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: spacing.xs,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
-    borderRadius: 20,
+    height: 2,
+    borderRadius: 2,
+    backgroundColor: "#4FA3FF",
   },
-  tabButtonSelected: { backgroundColor: colors.primaryMuted },
-  tabButtonPressed: { opacity: 0.84 },
-  tabIconBadge: {
-    width: 34,
-    height: 34,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: radii.full,
-    backgroundColor: colors.primaryMuted,
-  },
-  tabIconBadgeSelected: { backgroundColor: colors.primary },
-  tabLabel: { fontWeight: "500" },
-  tabLabelSelected: { fontWeight: "700" },
+  introTagline: { color: "#B8BED0", letterSpacing: 0.3 },
 });

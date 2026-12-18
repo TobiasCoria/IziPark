@@ -7,6 +7,7 @@ import { useAuth } from "../auth/AuthProvider";
 import {
   Action,
   AnimatedPressable,
+  AppIcon,
   AppText,
   Screen,
   Surface,
@@ -229,9 +230,7 @@ export function ReportIssueScreen({
                     onPress={() => void removeImage(attachment)}
                     style={styles.removeAttachment}
                   >
-                    <AppText color="onPrimary" variant="label">
-                      ×
-                    </AppText>
+                      <AppIcon name="close" size={16} color={colors.onPrimary} />
                   </Pressable>
                 </View>
               ))}

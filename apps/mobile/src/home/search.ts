@@ -1,4 +1,7 @@
-import type { ParkingSupplyKind } from "@izipark/contracts";
+import {
+  isAvailabilityReportFresh,
+  type ParkingSupplyKind,
+} from "@izipark/contracts";
 import type { Destination, ParkingOption } from "./fixtures";
 
 export interface SupplyPresentation {
@@ -12,6 +15,25 @@ export interface DataSourcePresentation {
   detailTitle: string;
   detailMessage: string;
   sourceDetail: string;
+}
+
+export function getAvailabilityReportNote(report: {
+  availableSpaces?: number;
+  reportedAt: string;
+  capacity: number;
+  fresh: boolean;
+}): string {
+  const date = new Date(report.reportedAt);
+  const time = Number.isNaN(date.getTime())
+    ? "hora desconocida"
+    : date.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" });
+  if (
+    !report.fresh ||
+    !isAvailabilityReportFresh("host_reported", report.reportedAt)
+  ) {
+    return `Último reporte del anfitrión vencido · ${time}. Disponibilidad sin confirmar.`;
+  }
+  return `Anfitrión informó ${report.availableSpaces ?? "un dato sin cantidad"} de ${report.capacity} lugares libres a las ${time}; no es una confirmación del operador.`;
 }
 
 interface DestinationMatch {
@@ -120,16 +142,14 @@ export function getDataSourcePresentation(
   >,
 ): DataSourcePresentation {
   if (option.osmElement) {
-    const { type, id } = option.osmElement;
-
     return {
-      badgeLabel: "OpenStreetMap",
+      badgeLabel: "Referencia",
       cardGuidance:
-        "Registro OSM · ubicación, operación y disponibilidad sin verificar",
-      detailTitle: "Registro sin validar",
+        "Referencia de mapa · operación y disponibilidad sin confirmar",
+      detailTitle: "Referencia informativa",
       detailMessage:
-        "El lugar figura en OpenStreetMap. Su ubicación y sus datos pueden estar desactualizados; no confirmamos que opere, tenga disponibilidad ni precios vigentes.",
-      sourceDetail: `OpenStreetMap · ${type} ${id}`,
+        "Figura como estacionamiento en un mapa comunitario. La ubicación puede estar desactualizada; Izipark no confirma operación, acceso, disponibilidad ni precios.",
+      sourceDetail: "Mapa comunitario · información no verificada",
     };
   }
 
@@ -156,6 +176,34 @@ export function getDataSourcePresentation(
       detailMessage:
         "Esta referencia se incorporó manualmente al catálogo para orientar la búsqueda. Izipark no confirma que opere, tenga disponibilidad ni precios vigentes.",
       sourceDetail: "Catálogo Izipark · carga demostrativa",
+    };
+  }
+
+  if (option.dataSource === "verified_catalog") {
+    return {
+      badgeLabel: "Publicación Izipark",
+      cardGuidance:
+        option.listingMode === "reservable"
+          ? "Aprobada · ubicación en Google Maps · tarifa declarada · disponibilidad sin verificar"
+          : "Aprobada · informativa · ubicación en Google Maps · operación sin verificar",
+      detailTitle: "Publicación aprobada de anfitrión",
+      detailMessage:
+        option.listingMode === "reservable"
+          ? "La publicación fue aprobada y su ubicación se fijó con Google Maps. La tarifa es declarada por el anfitrión; la disponibilidad no está conectada en tiempo real y debe confirmarse antes de reservar."
+          : "La publicación fue aprobada y su ubicación se fijó con Google Maps. Es informativa y no permite reservar desde Izipark.",
+      sourceDetail: "Izipark · publicación de anfitrión aprobada",
+    };
+  }
+
+  if (option.dataSource === "google_places") {
+    return {
+      badgeLabel: "Google Maps",
+      cardGuidance:
+        "Lugar listado en Google Maps · acceso y disponibilidad sin confirmar",
+      detailTitle: "Referencia de Google Maps",
+      detailMessage:
+        "Google Maps identifica este lugar como estacionamiento. Izipark no confirma que acepte público, que esté operativo ni que tenga plazas disponibles o precios vigentes.",
+      sourceDetail: "Google Places · referencia informativa",
     };
   }
 
@@ -214,5 +262,50 @@ function getTextMatchScore(
     return 6 + sourcePenalty;
   }
 
+  const meaningfulQueryTerms = queryTerms.filter((term) => term.length >= 3);
+  if (
+    meaningfulQueryTerms.length > 0 &&
+    meaningfulQueryTerms.every((queryTerm) =>
+      [...candidateTerms].some((candidateTerm) =>
+        isTypoTolerantTokenMatch(queryTerm, candidateTerm),
+      ),
+    )
+  ) {
+    return 12 + sourcePenalty;
+  }
+
   return undefined;
+}
+
+function isTypoTolerantTokenMatch(query: string, candidate: string): boolean {
+  if (query === candidate || candidate.startsWith(query)) return true;
+  if (Math.abs(query.length - candidate.length) > 2) return false;
+  const maxErrors = query.length >= 8 ? 2 : 1;
+  return editDistanceAtMost(query, candidate, maxErrors);
+}
+
+function editDistanceAtMost(
+  left: string,
+  right: string,
+  limit: number,
+): boolean {
+  if (Math.abs(left.length - right.length) > limit) return false;
+  let previous = Array.from({ length: right.length + 1 }, (_, index) => index);
+  for (let row = 1; row <= left.length; row += 1) {
+    const current = [row];
+    let rowMinimum = row;
+    for (let column = 1; column <= right.length; column += 1) {
+      const substitutionCost = left[row - 1] === right[column - 1] ? 0 : 1;
+      const value = Math.min(
+        previous[column]! + 1,
+        current[column - 1]! + 1,
+        previous[column - 1]! + substitutionCost,
+      );
+      current[column] = value;
+      rowMinimum = Math.min(rowMinimum, value);
+    }
+    if (rowMinimum > limit) return false;
+    previous = current;
+  }
+  return previous[right.length]! <= limit;
 }

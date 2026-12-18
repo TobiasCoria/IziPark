@@ -1,10 +1,14 @@
 import { useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import type { PressableProps, StyleProp, ViewStyle } from "react-native";
 import type { ReactNode } from "react";
 
-import { colors, radii, spacing } from "../theme";
+import { colors, elevation, radii, spacing } from "../theme";
 import { AppText } from "./AppText";
+import { AppIcon } from "./AppIcon";
+import { AnimatedPressable } from "./AnimatedPressable";
+import { darkColors } from "../theme/tokens";
+import { useAppExperience } from "../navigation/AppExperience";
 
 export interface ActionProps extends Omit<
   PressableProps,
@@ -30,6 +34,7 @@ export function Action({
   style,
   ...props
 }: ActionProps) {
+  const { darkMode } = useAppExperience();
   const [focused, setFocused] = useState(false);
 
   const handleFocus = (event: ActionFocusEvent) => {
@@ -44,26 +49,48 @@ export function Action({
 
   const primary = variant === "primary";
   const isDisabled = disabled ?? false;
+  const hasBackIcon =
+    !icon && label.trim().toLocaleLowerCase("es").startsWith("volver");
 
   return (
-    <Pressable
+    <AnimatedPressable
       {...props}
       accessibilityLabel={accessibilityLabel}
       accessibilityRole="button"
       accessibilityState={{ ...accessibilityState, disabled: isDisabled }}
       disabled={isDisabled}
+      pressScale={0.975}
+      android_ripple={{
+        color: darkMode ? `${darkColors.primaryText}20` : `${colors.primary}18`,
+        borderless: false,
+      }}
       onBlur={handleBlur}
       onFocus={handleFocus}
       style={({ pressed }) => [
         styles.base,
         primary ? styles.primary : styles.secondary,
-        pressed && (primary ? styles.primaryPressed : styles.secondaryPressed),
-        focused && styles.focused,
-        isDisabled && styles.disabled,
+        primary && elevation.card,
         style,
+        darkMode && (primary ? styles.primaryDark : styles.secondaryDark),
+        pressed && (primary ? styles.primaryPressed : styles.secondaryPressed),
+        darkMode &&
+          pressed &&
+          (primary ? styles.primaryPressedDark : styles.secondaryPressedDark),
+        focused && (darkMode ? styles.focusedDark : styles.focused),
+        isDisabled && styles.disabled,
+        darkMode && isDisabled && styles.disabledDark,
       ]}
     >
       <View style={styles.content}>
+        {hasBackIcon ? (
+          <View style={styles.icon}>
+            <AppIcon
+              name="arrow-left"
+              size={19}
+              color={darkMode ? darkColors.primaryText : colors.primary}
+            />
+          </View>
+        ) : null}
         {icon ? <View style={styles.icon}>{icon}</View> : null}
         <AppText
           color={isDisabled ? "disabled" : primary ? "onPrimary" : "primary"}
@@ -72,19 +99,25 @@ export function Action({
           {label}
         </AppText>
       </View>
-    </Pressable>
+      {primary ? (
+        <View
+          pointerEvents="none"
+          style={[styles.hudEdge, darkMode && styles.hudEdgeDark]}
+        />
+      ) : null}
+    </AnimatedPressable>
   );
 }
 
 const styles = StyleSheet.create({
   base: {
-    minHeight: 52,
-    paddingHorizontal: spacing.xl,
-    paddingVertical: spacing.md,
+    minHeight: 48,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
     alignItems: "center",
     justifyContent: "center",
-    borderWidth: 1.5,
-    borderRadius: radii.lg,
+    borderWidth: 1,
+    borderRadius: radii.md,
   },
   primary: {
     borderColor: colors.primary,
@@ -94,22 +127,45 @@ const styles = StyleSheet.create({
     borderColor: colors.primaryPressed,
     backgroundColor: colors.primaryPressed,
   },
+  primaryDark: {
+    borderColor: darkColors.primary,
+    backgroundColor: darkColors.primary,
+  },
+  primaryPressedDark: {
+    borderColor: darkColors.primaryPressed,
+    backgroundColor: darkColors.primaryPressed,
+  },
   secondary: {
-    borderColor: colors.primary,
+    borderColor: colors.border,
     backgroundColor: colors.secondarySurface,
-    borderWidth: 2,
+    borderWidth: 1,
   },
   secondaryPressed: {
-    borderColor: colors.primaryPressed,
+    borderColor: colors.border,
     backgroundColor: colors.secondaryPressed,
+  },
+  secondaryDark: {
+    borderColor: darkColors.border,
+    backgroundColor: darkColors.secondarySurface,
+  },
+  secondaryPressedDark: {
+    borderColor: darkColors.border,
+    backgroundColor: darkColors.secondaryPressed,
   },
   focused: {
     borderColor: colors.focus,
+  },
+  focusedDark: {
+    borderColor: darkColors.focus,
   },
   disabled: {
     borderColor: colors.disabled,
     backgroundColor: colors.disabled,
     borderWidth: 2,
+  },
+  disabledDark: {
+    borderColor: darkColors.disabled,
+    backgroundColor: darkColors.disabled,
   },
   content: {
     flexDirection: "row",
@@ -117,6 +173,16 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: spacing.sm,
   },
+  hudEdge: {
+    position: "absolute",
+    left: spacing.md,
+    width: 3,
+    height: 18,
+    borderRadius: radii.full,
+    backgroundColor: colors.accent,
+    opacity: 0.9,
+  },
+  hudEdgeDark: { backgroundColor: darkColors.accent },
   icon: {
     alignItems: "center",
     justifyContent: "center",

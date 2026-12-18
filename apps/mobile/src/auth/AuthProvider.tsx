@@ -61,6 +61,10 @@ export interface Vehicle {
   plate: string;
   make: string;
   model: string;
+  length_cm: number | null;
+  width_cm: number | null;
+  height_cm: number | null;
+  dimensions_source: "user_reported" | null;
   is_default: boolean;
   created_at: string;
   updated_at: string;
@@ -70,6 +74,9 @@ export interface VehicleInput {
   plate: string;
   make: string;
   model: string;
+  length_cm: number | null;
+  width_cm: number | null;
+  height_cm: number | null;
 }
 
 export interface AccountDeletionRequest {
@@ -285,7 +292,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           throw new Error("La autenticación todavía no está configurada.");
         const { data, error } = await supabase
           .from("vehicles")
-          .select("id,plate,make,model,is_default,created_at,updated_at")
+          .select("id,plate,make,model,length_cm,width_cm,height_cm,dimensions_source,is_default,created_at,updated_at")
           .order("is_default", { ascending: false })
           .order("created_at", { ascending: true });
         if (error) throw error;
@@ -305,6 +312,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const { error } = await supabase.from("vehicles").insert({
           owner_id: userData.user.id,
           ...vehicle,
+          dimensions_source: vehicle.length_cm || vehicle.width_cm || vehicle.height_cm ? "user_reported" : null,
           is_default: count === 0,
         });
         if (error) throw error;
@@ -314,7 +322,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           throw new Error("La autenticación todavía no está configurada.");
         const { error } = await supabase
           .from("vehicles")
-          .update({ ...vehicle, updated_at: new Date().toISOString() })
+          .update({ ...vehicle, dimensions_source: vehicle.length_cm || vehicle.width_cm || vehicle.height_cm ? "user_reported" : null, updated_at: new Date().toISOString() })
           .eq("id", id);
         if (error) throw error;
       },

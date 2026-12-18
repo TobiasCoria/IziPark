@@ -98,6 +98,13 @@ export function isWithinDemoAccessWindow(
   );
 }
 
+function isExitWithinDemoAccessWindow(endsAt: string): boolean {
+  const end = new Date(endsAt);
+  if (!Number.isFinite(end.getTime())) return false;
+  const endMinutes = localMinutes(end);
+  return endMinutes !== undefined && endMinutes >= 6 * 60 && endMinutes <= 22 * 60;
+}
+
 function validateVehicle(
   vehicle: QuoteRequest["vehicle"],
 ): BookingApiErrorCode | undefined {
@@ -137,7 +144,10 @@ function normalizeVehicle(
  * Creates an illustrative quote only. Callers must separately authorize the
  * user, verify saved-vehicle ownership, and verify live/demo availability.
  */
-export function createDemoQuote(request: QuoteRequest): DemoQuoteResult {
+export function createDemoQuote(
+  request: QuoteRequest,
+  options: { extension?: boolean } = {},
+): DemoQuoteResult {
   const parking = demoParkingRules[request.spaceId];
 
   if (!parking) {
@@ -202,9 +212,15 @@ export function createDemoQuote(request: QuoteRequest): DemoQuoteResult {
     return invalidInterval("La estadía debe durar entre 30 minutos y 7 días.");
   }
 
-  if (!isWithinDemoAccessWindow(request.startsAt, request.endsAt)) {
+  if (
+    options.extension
+      ? !isExitWithinDemoAccessWindow(request.endsAt)
+      : !isWithinDemoAccessWindow(request.startsAt, request.endsAt)
+  ) {
     return invalidInterval(
-      "La entrada y la salida deben ser entre las 06:00 y las 22:00, hora de Rosario.",
+      options.extension
+        ? "La nueva hora de salida debe ser entre las 06:00 y las 22:00, hora de Rosario."
+        : "La entrada y la salida deben ser entre las 06:00 y las 22:00, hora de Rosario.",
     );
   }
 

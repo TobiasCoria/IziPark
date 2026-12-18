@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Alert, StyleSheet, View } from "react-native";
 
 import { useAuth } from "../auth/AuthProvider";
@@ -12,17 +12,24 @@ import {
   TextField,
 } from "../components";
 import { colors, radii, spacing } from "../theme";
+import { darkColors } from "../theme/tokens";
+import { useAppExperience } from "./AppExperience";
 import type {
   DemoFinanceMovement,
   DemoFinanceStatus,
   DemoHostFinance,
 } from "./demoHostFinance";
-import { loadDemoHostFinance, saveDemoHostFinance } from "./demoHostFinance";
+import {
+  getAvailableHostBalance,
+  loadDemoHostFinance,
+  saveDemoHostFinance,
+} from "./demoHostFinance";
 import type { RootStackScreenProps } from "./types";
 
 export function HostPayoutsScreen({
   navigation,
 }: RootStackScreenProps<"HostPayouts">) {
+  const { darkMode } = useAppExperience();
   const { session } = useAuth();
   const ownerId = session?.user.id;
   const [finance, setFinance] = useState<DemoHostFinance>({
@@ -34,7 +41,7 @@ export function HostPayoutsScreen({
   const [error, setError] = useState("");
   const [methodOpen, setMethodOpen] = useState(false);
   const [methodLabel, setMethodLabel] = useState("");
-  const [methodAlias, setMethodAlias] = useState("");
+  const [methodCbu, setMethodCbu] = useState("");
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [withdrawAmount, setWithdrawAmount] = useState("");
   const [demoAmount, setDemoAmount] = useState("");
@@ -61,18 +68,7 @@ export function HostPayoutsScreen({
     };
   }, [ownerId]);
 
-  const availableBalance = useMemo(() => {
-    const credits = finance.movements
-      .filter(
-        (movement) =>
-          movement.type === "earning" && movement.status === "available",
-      )
-      .reduce((total, movement) => total + movement.amountArs, 0);
-    const withdrawn = finance.movements
-      .filter((movement) => movement.type === "withdrawal")
-      .reduce((total, movement) => total + movement.amountArs, 0);
-    return Math.max(0, credits - withdrawn);
-  }, [finance.movements]);
+  const availableBalance = getAvailableHostBalance(finance);
   const pendingEarnings = finance.movements
     .filter(
       (movement) =>
@@ -108,16 +104,20 @@ export function HostPayoutsScreen({
 
   const saveMethod = async () => {
     const label = methodLabel.trim();
-    const alias = methodAlias.trim().toLowerCase();
+    const cbu = methodCbu.replace(/\D/g, "");
     if (label.length < 2) {
       setError("Escribí un nombre para identificar el medio de cobro.");
       return;
     }
-    if (!/^[a-z0-9]+([.-][a-z0-9]+){1,3}$/i.test(alias)) {
-      setError("Ingresá un alias de prueba, por ejemplo garage.rosario.demo.");
+    if (cbu.length !== 22) {
+      setError("Para esta prueba, el CBU debe tener 22 dígitos.");
       return;
     }
-    const payoutMethod = { label, alias, updatedAt: new Date().toISOString() };
+    const payoutMethod = {
+      label,
+      cbuLastFour: cbu.slice(-4),
+      updatedAt: new Date().toISOString(),
+    };
     if (await persist({ ...finance, payoutMethod })) setMethodOpen(false);
   };
 
@@ -143,8 +143,8 @@ export function HostPayoutsScreen({
 
   const requestWithdrawal = async () => {
     const amount = Math.round(Number(withdrawAmount.replace(/[^\d]/g, "")));
-    if (!finance.payoutMethod) {
-      setError("Primero agregá un medio de cobro de prueba.");
+    if (!finance.payoutMethod?.cbuLastFour) {
+      setError("Primero agregá un CBU de prueba de 22 dígitos.");
       return;
     }
     if (!Number.isSafeInteger(amount) || amount <= 0) {
@@ -252,15 +252,15 @@ export function HostPayoutsScreen({
         </View>
       </Surface>
 
-      <Surface style={styles.methodCard}>
+      <Surface style={[styles.methodCard, darkMode && styles.methodCardDark]}>
         <View style={styles.sectionHeading}>
-          <View style={styles.sectionIcon}>
+          <View style={[styles.sectionIcon, darkMode && styles.sectionIconDark]}>
             <AppIcon name="payment-card" size={19} color={colors.primary} />
           </View>
           <View style={styles.sectionCopy}>
             <AppText variant="title">Medio de cobro</AppText>
             <AppText color="muted" variant="caption">
-              Destino para retiros futuros
+              CBU de destino para retiros
             </AppText>
           </View>
         </View>
@@ -270,23 +270,25 @@ export function HostPayoutsScreen({
               disabled={busy}
               label="Nombre para identificarlo"
               onChangeText={setMethodLabel}
-              placeholder="Ej.: Mi alias de prueba"
+              placeholder="Ej.: Mi cuenta bancaria"
               value={methodLabel}
             />
             <TextField
               autoCapitalize="none"
               disabled={busy}
-              hint="Usá solo un alias inventado. No ingreses CBU, CVU ni datos reales."
-              label="Alias de prueba"
-              onChangeText={setMethodAlias}
-              placeholder="garage.rosario.demo"
-              value={methodAlias}
+              hint="22 dígitos. Solo se guarda la terminación; no se realiza una transferencia."
+              keyboardType="number-pad"
+              label="CBU de prueba"
+              maxLength={27}
+              onChangeText={(value) => setMethodCbu(formatCbu(value))}
+              placeholder="0000 0000 0000 0000 0000 00"
+              value={methodCbu}
             />
             <View style={styles.actionRow}>
               <View style={styles.actionFlex}>
                 <Action
                   disabled={busy}
-                  label="Guardar alias"
+                  label="Guardar CBU de prueba"
                   onPress={() => void saveMethod()}
                 />
               </View>
@@ -304,16 +306,18 @@ export function HostPayoutsScreen({
             </View>
           </>
         ) : finance.payoutMethod ? (
-          <View style={styles.savedMethod}>
-            <View style={styles.aliasIcon}>
+          <View style={[styles.savedMethod, darkMode && styles.savedMethodDark]}>
+            <View style={[styles.aliasIcon, darkMode && styles.aliasIconDark]}>
               <AppText color="primary" variant="label">
-                @
+                CBU
               </AppText>
             </View>
             <View style={styles.methodCopy}>
               <AppText variant="label">{finance.payoutMethod.label}</AppText>
               <AppText color="muted" variant="caption">
-                {finance.payoutMethod.alias}
+                {finance.payoutMethod.cbuLastFour
+                  ? `Termina en ${finance.payoutMethod.cbuLastFour}`
+                  : `Alias anterior: ${finance.payoutMethod.alias}`}
               </AppText>
             </View>
             <Action
@@ -321,7 +325,7 @@ export function HostPayoutsScreen({
               variant="secondary"
               onPress={() => {
                 setMethodLabel(finance.payoutMethod?.label ?? "");
-                setMethodAlias(finance.payoutMethod?.alias ?? "");
+                setMethodCbu("");
                 setMethodOpen(true);
               }}
               style={styles.editMethodAction}
@@ -330,15 +334,15 @@ export function HostPayoutsScreen({
         ) : (
           <>
             <AppText color="muted" variant="caption">
-              Agregá un alias ficticio para recorrer las solicitudes de retiro.
+              Agregá un CBU de prueba para recorrer las solicitudes de retiro.
               No se realizan transferencias.
             </AppText>
             <Action
-              label="Agregar medio de cobro de prueba"
+              label="Agregar CBU de retiro"
               variant="secondary"
               onPress={() => {
                 setMethodLabel("");
-                setMethodAlias("");
+                setMethodCbu("");
                 setMethodOpen(true);
               }}
             />
@@ -346,7 +350,7 @@ export function HostPayoutsScreen({
         )}
       </Surface>
 
-      <Surface style={styles.withdrawCard}>
+      <Surface style={[styles.withdrawCard, darkMode && styles.withdrawCardDark]}>
         <View style={styles.sectionHeading}>
           <View style={styles.withdrawIcon}>
             <AppIcon name="arrow-right" size={19} color={colors.onPrimary} />
@@ -369,18 +373,22 @@ export function HostPayoutsScreen({
               placeholder="Ej.: 5000"
               value={withdrawAmount}
             />
-            {finance.payoutMethod ? (
+            {finance.payoutMethod?.cbuLastFour ? (
               <AppText color="muted" variant="caption">
-                Destino: {finance.payoutMethod.label} ·{" "}
-                {finance.payoutMethod.alias}
+                Destino: {finance.payoutMethod.label} · CBU ····{" "}
+                {finance.payoutMethod.cbuLastFour}
               </AppText>
             ) : (
               <AppText color="accent" variant="caption">
-                Primero agregá un medio de cobro de prueba.
+                Primero agregá un CBU de prueba.
               </AppText>
             )}
             <Action
-              disabled={busy || !finance.payoutMethod || availableBalance <= 0}
+              disabled={
+                busy ||
+                !finance.payoutMethod?.cbuLastFour ||
+                availableBalance <= 0
+              }
               label={busy ? "Enviando…" : "Confirmar solicitud demo"}
               onPress={() => void requestWithdrawal()}
             />
@@ -408,9 +416,9 @@ export function HostPayoutsScreen({
                 setError("");
               }}
             />
-            {!finance.payoutMethod ? (
+            {!finance.payoutMethod?.cbuLastFour ? (
               <AppText color="muted" variant="caption">
-                Vas a necesitar guardar un alias de prueba para solicitarlo.
+                Vas a necesitar guardar un CBU de prueba para solicitarlo.
               </AppText>
             ) : null}
           </>
@@ -419,7 +427,7 @@ export function HostPayoutsScreen({
 
       <View style={styles.movementsHeading}>
         <AppText variant="title">Movimientos</AppText>
-        <View style={styles.countPill}>
+        <View style={[styles.countPill, darkMode && styles.countPillDark]}>
           <AppText color="primary" variant="caption">
             {finance.movements.length}
           </AppText>
@@ -433,11 +441,12 @@ export function HostPayoutsScreen({
             key={movement.id}
             movement={movement}
             busy={busy}
+            darkMode={darkMode}
             onAdvance={(status) => void advanceMovement(movement, status)}
           />
         ))
       ) : (
-        <Surface style={styles.emptyState}>
+        <Surface style={[styles.emptyState, darkMode && styles.emptyStateDark]}>
           <View style={styles.emptyIcon}>
             <AppIcon name="list" size={22} color={colors.primary} />
           </View>
@@ -449,7 +458,7 @@ export function HostPayoutsScreen({
         </Surface>
       )}
 
-      <Surface style={styles.demoTools}>
+      <Surface style={[styles.demoTools, darkMode && styles.demoToolsDark]}>
         <View style={styles.sectionHeading}>
           <View style={styles.demoIcon}>
             <AppIcon name="info" size={18} color={colors.primary} />
@@ -478,7 +487,7 @@ export function HostPayoutsScreen({
         />
       </Surface>
 
-      <Surface style={styles.disclaimer}>
+      <Surface style={[styles.disclaimer, darkMode && styles.disclaimerDark]}>
         <AppText variant="label">Solo demostración</AppText>
         <AppText color="muted" variant="caption">
           Los datos se guardan localmente en este dispositivo. No se conecta a
@@ -511,21 +520,24 @@ function BalanceMetric({ label, value }: { label: string; value: string }) {
 function MovementCard({
   movement,
   busy,
+  darkMode,
   onAdvance,
 }: {
   movement: DemoFinanceMovement;
   busy: boolean;
+  darkMode: boolean;
   onAdvance: (status: DemoFinanceStatus) => void;
 }) {
   const isEarning = movement.type === "earning";
   const status = statusLabel(movement.status);
   return (
-    <Surface style={styles.movementCard}>
+    <Surface style={[styles.movementCard, darkMode && styles.movementCardDark]}>
       <View style={styles.movementTop}>
         <View
           style={[
             styles.movementIcon,
             isEarning ? styles.earningIcon : styles.withdrawalIcon,
+            darkMode && (isEarning ? styles.earningIconDark : styles.withdrawalIconDark),
           ]}
         >
           <AppIcon
@@ -607,10 +619,18 @@ function formatDate(value: string) {
       });
 }
 
+function formatCbu(value: string) {
+  return value
+    .replace(/\D/g, "")
+    .slice(0, 22)
+    .replace(/(.{4})/g, "$1 ")
+    .trim();
+}
+
 const styles = StyleSheet.create({
   content: {
     flexGrow: 1,
-    gap: spacing.lg,
+    gap: spacing.md,
     paddingTop: spacing.lg,
     paddingBottom: spacing.xxxl,
   },
@@ -629,10 +649,10 @@ const styles = StyleSheet.create({
   pageHeading: { gap: spacing.sm },
   eyebrow: { fontWeight: "800", letterSpacing: 1.1 },
   balanceCard: {
-    gap: spacing.md,
-    padding: spacing.xl,
+    gap: spacing.sm,
+    padding: spacing.md,
     borderColor: colors.primaryPressed,
-    borderRadius: 26,
+    borderRadius: 20,
     backgroundColor: colors.primaryPressed,
   },
   balanceHeading: {
@@ -641,15 +661,15 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   balanceIcon: {
-    width: 38,
-    height: 38,
+    width: 32,
+    height: 32,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 14,
     backgroundColor: colors.surface,
   },
   balanceCaption: { flex: 1, fontWeight: "800", letterSpacing: 0.65 },
-  balanceValue: { fontSize: 34, lineHeight: 42, fontVariant: ["tabular-nums"] },
+  balanceValue: { fontSize: 30, lineHeight: 36, fontVariant: ["tabular-nums"] },
   balanceSplit: {
     flexDirection: "row",
     alignItems: "center",
@@ -660,46 +680,54 @@ const styles = StyleSheet.create({
   },
   balanceMetric: { flex: 1, gap: spacing.xs },
   metricDivider: { width: 1, height: 34, backgroundColor: "#4B8062" },
-  methodCard: { gap: spacing.md, backgroundColor: colors.surface },
-  withdrawCard: { gap: spacing.md, backgroundColor: colors.resultCard },
+  methodCard: { gap: spacing.sm, padding: spacing.md, backgroundColor: colors.surface },
+  methodCardDark: { backgroundColor: darkColors.surface, borderColor: darkColors.border },
+  withdrawCard: { gap: spacing.sm, padding: spacing.md, backgroundColor: colors.resultCard },
+  withdrawCardDark: {
+    backgroundColor: darkColors.resultCard,
+    borderColor: darkColors.resultCardBorder,
+  },
   sectionHeading: {
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.md,
+    gap: spacing.sm,
   },
   sectionIcon: {
-    width: 42,
-    height: 42,
+    width: 34,
+    height: 34,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 15,
+    borderRadius: radii.md,
     backgroundColor: colors.primaryMuted,
   },
+  sectionIconDark: { backgroundColor: darkColors.primaryMuted },
   withdrawIcon: {
-    width: 42,
-    height: 42,
+    width: 34,
+    height: 34,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 15,
+    borderRadius: radii.md,
     backgroundColor: colors.primary,
   },
   sectionCopy: { flex: 1, minWidth: 0, gap: 2 },
   savedMethod: {
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.md,
-    padding: spacing.md,
+    gap: spacing.sm,
+    padding: spacing.sm,
     borderRadius: radii.md,
     backgroundColor: colors.primaryMuted,
   },
+  savedMethodDark: { backgroundColor: darkColors.primaryMuted },
   aliasIcon: {
-    width: 40,
-    height: 40,
+    width: 34,
+    height: 34,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: radii.full,
     backgroundColor: colors.surface,
   },
+  aliasIconDark: { backgroundColor: darkColors.surface },
   methodCopy: { flex: 1, minWidth: 0, gap: spacing.xs },
   editMethodAction: {
     minHeight: 40,
@@ -721,24 +749,32 @@ const styles = StyleSheet.create({
     borderRadius: radii.full,
     backgroundColor: colors.primaryMuted,
   },
-  movementCard: { gap: spacing.md, backgroundColor: colors.surface },
+  countPillDark: { backgroundColor: darkColors.primaryMuted },
+  movementCard: { gap: spacing.sm, padding: spacing.md, backgroundColor: colors.surface },
+  movementCardDark: { backgroundColor: darkColors.surface, borderColor: darkColors.border },
   movementTop: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
   movementIcon: {
-    width: 40,
-    height: 40,
+    width: 34,
+    height: 34,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 14,
   },
   earningIcon: { backgroundColor: colors.primaryMuted },
   withdrawalIcon: { backgroundColor: colors.accentMuted },
+  earningIconDark: { backgroundColor: darkColors.primaryMuted },
+  withdrawalIconDark: { backgroundColor: "#493A25" },
   movementCopy: { flex: 1, minWidth: 0, gap: spacing.xs },
   amount: { fontVariant: ["tabular-nums"], fontSize: 13 },
   emptyState: {
     alignItems: "center",
-    gap: spacing.md,
-    paddingVertical: spacing.xl,
+    gap: spacing.sm,
+    paddingVertical: spacing.lg,
     backgroundColor: colors.resultCard,
+  },
+  emptyStateDark: {
+    backgroundColor: darkColors.resultCard,
+    borderColor: darkColors.resultCardBorder,
   },
   emptyIcon: {
     width: 48,
@@ -754,6 +790,10 @@ const styles = StyleSheet.create({
     borderColor: "#D9C497",
     backgroundColor: "#FFF7E8",
   },
+  demoToolsDark: {
+    borderColor: "#725A32",
+    backgroundColor: "#30281D",
+  },
   demoIcon: {
     width: 38,
     height: 38,
@@ -766,6 +806,10 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     borderColor: colors.infoBorder,
     backgroundColor: colors.infoSurface,
+  },
+  disclaimerDark: {
+    borderColor: darkColors.infoBorder,
+    backgroundColor: darkColors.infoSurface,
   },
   card: { gap: spacing.md },
   error: { color: "#8E2D25" },

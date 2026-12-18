@@ -25,6 +25,7 @@ import type {
 } from "@izipark/contracts";
 import {
   Action,
+  AppIcon,
   AppText,
   PaymentCardPreview,
   Surface,
@@ -900,9 +901,7 @@ export function DemoQuoteSection({
               ]}
               accessibilityLabel="Pago simulado aprobado"
             >
-              <AppText color="onPrimary" variant="title">
-                ✓
-              </AppText>
+              <AppIcon name="check" size={34} color={colors.onPrimary} />
             </Animated.View>
             <AppText variant="title">Pago simulado aprobado</AppText>
           </View>
@@ -999,13 +998,12 @@ export function DemoQuoteSection({
                       reviewStars === stars && styles.ratingStarSelected,
                     ]}
                   >
-                    <AppText
-                      color={reviewStars >= stars ? "accent" : "muted"}
-                      variant="title"
-                      style={styles.ratingStarGlyph}
-                    >
-                      {reviewStars >= stars ? "★" : "☆"}
-                    </AppText>
+                    <AppIcon
+                      name="star"
+                      size={27}
+                      color={reviewStars >= stars ? colors.accentStrong : colors.textMuted}
+                      filled={reviewStars >= stars}
+                    />
                   </Pressable>
                 ))}
               </View>
@@ -1355,7 +1353,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
   },
   ratingStarSelected: { backgroundColor: colors.accentMuted },
-  ratingStarGlyph: { fontSize: 28, lineHeight: 34 },
   totalRow: {
     flexDirection: "row",
     alignItems: "center",

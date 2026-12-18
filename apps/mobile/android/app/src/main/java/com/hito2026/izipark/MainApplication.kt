@@ -10,6 +10,8 @@ import com.facebook.react.ReactPackage
 import com.facebook.react.ReactHost
 import com.facebook.react.common.ReleaseLevel
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint
+import com.facebook.react.internal.featureflags.ReactNativeFeatureFlags
+import com.facebook.react.internal.featureflags.ReactNativeNewArchitectureFeatureFlagsDefaults
 
 import expo.modules.ApplicationLifecycleDispatcher
 import expo.modules.ExpoReactHostFactory
@@ -35,6 +37,15 @@ class MainApplication : Application(), ReactApplication {
       ReleaseLevel.STABLE
     }
     loadReactNative(this)
+    // Avoid a React Native 0.86 Android text-measurement cache miss that can
+    // crash Fabric while search results update their text nodes.
+    // Expo/RN installs its stable provider inside loadReactNative(). Replace that provider
+    // before the React runtime starts; the default override API rejects a second provider.
+    ReactNativeFeatureFlags.dangerouslyForceOverride(
+      object : ReactNativeNewArchitectureFeatureFlagsDefaults() {
+        override fun disableTextLayoutManagerCacheAndroid(): Boolean = true
+      }
+    )
     ApplicationLifecycleDispatcher.onApplicationCreate(this)
   }
 

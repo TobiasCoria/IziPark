@@ -14,7 +14,6 @@ import {
 } from "../components";
 import { colors, radii, spacing } from "../theme";
 import type { RootStackScreenProps } from "./types";
-import { WhereToCard } from "./WhereToCard";
 
 export function PhoneAuthScreen({
   navigation,
@@ -47,6 +46,10 @@ export function PhoneAuthScreen({
           route.params.afterAuthRoute === "HostSetup"
         ? "ACCESO DE ANFITRIÓN"
         : "ACCESO DE CLIENTE";
+  const progressTotal = mode === "sign-up" ? 3 : 2;
+  const progressStep = mode === "sign-up"
+    ? phoneVerified ? 3 : codeRequested ? 2 : 1
+    : codeRequested ? 2 : 1;
 
   const sendCode = async () => {
     setError("");
@@ -143,6 +146,11 @@ export function PhoneAuthScreen({
 
   return (
     <Screen scrollable contentStyle={styles.content}>
+      <Action
+        label="Volver"
+        variant="secondary"
+        onPress={() => navigation.goBack()}
+      />
       <View style={styles.brandRow}>
         <BrandMark />
         <AppText variant="label" style={styles.brandName}>
@@ -150,12 +158,16 @@ export function PhoneAuthScreen({
         </AppText>
       </View>
 
-      <WhereToCard />
 
       <View style={styles.heading}>
         <AppText color="accent" variant="caption" style={styles.eyebrow}>
           {accessLabel}
         </AppText>
+        <View accessibilityLabel={`Paso ${progressStep} de ${progressTotal}`} style={styles.progressTrack}>
+          {Array.from({ length: progressTotal }, (_, index) => (
+            <View key={index} style={[styles.progressSegment, index < progressStep && styles.progressSegmentActive]} />
+          ))}
+        </View>
         <AppText color="primary" variant="display" style={styles.title}>
           {completed ? "¡Listo!" : title}
         </AppText>
@@ -397,6 +409,9 @@ const styles = StyleSheet.create({
   heading: {
     gap: spacing.md,
   },
+  progressTrack: { flexDirection: "row", gap: spacing.xs },
+  progressSegment: { height: 4, flex: 1, borderRadius: radii.full, backgroundColor: colors.border },
+  progressSegmentActive: { backgroundColor: colors.primary },
   modeSwitch: {
     alignSelf: "flex-start",
     flexDirection: "row",

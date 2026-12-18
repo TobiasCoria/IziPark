@@ -12,7 +12,6 @@ import {
 } from "../components";
 import { colors, spacing } from "../theme";
 import type { RootStackScreenProps } from "./types";
-import { WhereToCard } from "./WhereToCard";
 
 export function EmailAuthScreen({
   navigation,
@@ -53,6 +52,10 @@ export function EmailAuthScreen({
       setError("La contraseña debe tener al menos 8 caracteres.");
       return;
     }
+    if (mode === "sign-up" && password !== confirmPassword) {
+      setError("Las contraseñas no coinciden.");
+      return;
+    }
     setBusy(true);
     try {
       if (mode === "sign-in") {
@@ -85,7 +88,7 @@ export function EmailAuthScreen({
       setError("Ingresá el código de 6 números que recibiste.");
       return;
     }
-    if (password.length < 8 || password !== confirmPassword) {
+    if (stage === "verify-recovery" && (password.length < 8 || password !== confirmPassword)) {
       setError(
         password.length < 8
           ? "La contraseña debe tener al menos 8 caracteres."
@@ -113,7 +116,7 @@ export function EmailAuthScreen({
 
   const title =
     stage !== "form"
-      ? "Revisá tu email"
+      ? stage === "verify-signup" ? "Verificá tu email" : "Restablecé tu contraseña"
       : mode === "sign-up"
         ? "Crear cuenta"
         : mode === "recovery"
@@ -129,24 +132,40 @@ export function EmailAuthScreen({
 
   return (
     <Screen scrollable contentStyle={styles.content}>
+      <Action
+        label="Volver"
+        variant="secondary"
+        onPress={() => navigation.goBack()}
+      />
       <View style={styles.brandRow}>
         <BrandMark />
         <AppText variant="label" style={styles.brandName}>
           IZIPARK
         </AppText>
       </View>
-      <WhereToCard />
       <View style={styles.heading}>
         <AppText color="accent" variant="caption" style={styles.eyebrow}>
           {accessLabel}
         </AppText>
+        {mode !== "sign-in" ? (
+          <View accessibilityLabel={`Paso ${stage === "form" ? 1 : 2} de 2`} style={styles.progressTrack}>
+            <View style={[styles.progressSegment, styles.progressSegmentActive]} />
+            <View style={[styles.progressSegment, stage !== "form" && styles.progressSegmentActive]} />
+          </View>
+        ) : null}
         <AppText color="primary" variant="display" style={styles.title}>
           {title}
         </AppText>
         <AppText color="muted">
           {stage === "form"
-            ? "Usá tu email verificado y una contraseña segura."
-            : `Ingresá el código enviado a ${normalizedEmail}.`}
+            ? mode === "sign-up"
+              ? "Creá tu acceso con email y contraseña. Después validás el correo."
+              : mode === "recovery"
+                ? "Te guiamos para recuperar el acceso a tu cuenta."
+                : "Ingresá con el email y la contraseña de tu cuenta."
+            : stage === "verify-signup"
+              ? `Paso 2 de 2 · Confirmá el código enviado a ${normalizedEmail}.`
+              : `Ingresá el código de recuperación enviado a ${normalizedEmail}.`}
         </AppText>
       </View>
 
@@ -176,6 +195,18 @@ export function EmailAuthScreen({
                   mode === "sign-up" ? "newPassword" : "password"
                 }
                 value={password}
+              />
+            ) : null}
+            {mode === "sign-up" ? (
+              <TextField
+                autoCapitalize="none"
+                disabled={busy}
+                label="Repetí la contraseña"
+                onChangeText={setConfirmPassword}
+                placeholder="Volvé a ingresarla"
+                secureTextEntry
+                textContentType="newPassword"
+                value={confirmPassword}
               />
             ) : null}
             <Action
@@ -236,34 +267,38 @@ export function EmailAuthScreen({
               textContentType="oneTimeCode"
               value={code}
             />
-            <TextField
-              autoCapitalize="none"
-              disabled={busy}
-              label="Nueva contraseña"
-              onChangeText={setPassword}
-              placeholder="Al menos 8 caracteres"
-              secureTextEntry
-              textContentType="newPassword"
-              value={password}
-            />
-            <TextField
-              autoCapitalize="none"
-              disabled={busy}
-              label="Repetí la contraseña"
-              onChangeText={setConfirmPassword}
-              placeholder="Volvé a ingresarla"
-              secureTextEntry
-              textContentType="newPassword"
-              value={confirmPassword}
-            />
+            {stage === "verify-recovery" ? (
+              <>
+                <TextField
+                  autoCapitalize="none"
+                  disabled={busy}
+                  label="Nueva contraseña"
+                  onChangeText={setPassword}
+                  placeholder="Al menos 8 caracteres"
+                  secureTextEntry
+                  textContentType="newPassword"
+                  value={password}
+                />
+                <TextField
+                  autoCapitalize="none"
+                  disabled={busy}
+                  label="Repetí la contraseña"
+                  onChangeText={setConfirmPassword}
+                  placeholder="Volvé a ingresarla"
+                  secureTextEntry
+                  textContentType="newPassword"
+                  value={confirmPassword}
+                />
+              </>
+            ) : null}
             <Action
               disabled={busy}
-              label={busy ? "Verificando…" : "Confirmar y continuar"}
+              label={busy ? "Verificando…" : stage === "verify-signup" ? "Verificar email" : "Guardar contraseña y continuar"}
               onPress={() => void verify()}
             />
             <Action
               disabled={busy}
-              label="Volver"
+                label="Volver al formulario"
               onPress={() => {
                 setStage("form");
                 setMessage("");
@@ -338,6 +373,9 @@ const styles = StyleSheet.create({
   brandName: { letterSpacing: 1.5 },
   heading: { gap: spacing.md },
   eyebrow: { fontWeight: "700", letterSpacing: 1.1 },
+  progressTrack: { flexDirection: "row", gap: spacing.xs },
+  progressSegment: { height: 4, flex: 1, borderRadius: 4, backgroundColor: colors.border },
+  progressSegmentActive: { backgroundColor: colors.primary },
   title: { fontSize: 30, lineHeight: 36 },
   form: { gap: spacing.lg, backgroundColor: colors.resultCard },
   error: { color: "#A1352B" },

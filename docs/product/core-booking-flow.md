@@ -3,6 +3,8 @@
 **Estado:** reglas funcionales validadas; contratos y UI de demostración para cotización, resumen, bloqueo de 3 minutos y pago aprobado simulado agregados; persistencia, disponibilidad verificable, checkout y pagos reales pendientes  
 **Alcance:** selección de horario/vehículo, disponibilidad, cotización, bloqueo temporal, pago y confirmación de reserva para cocheras privadas.
 
+**Límite comercial:** el pago de una reserva es independiente del saldo/billetera del usuario. `WalletScreen` y las tarjetas guardadas actuales son demostraciones locales; no se envían al backend ni representan fondos/tokens de pago. No habilitar cobros reales hasta decidir quién recibe el dinero, la política de cancelación/reembolso y la disponibilidad que garantiza cada operador. Ver [`pagos-y-saldo-plan.md`](./pagos-y-saldo-plan.md).
+
 Este documento convierte la correspondencia CORE del documento maestro en una primera especificación verificable. No aprueba reglas comerciales que siguen pendientes. Los estados y respuestas propuestos son contratos funcionales para revisar, no estados ya implementados.
 
 ## Base documental y límites

@@ -7,15 +7,16 @@ import {
   AppText,
   BrandMark,
   Screen,
+  StatePanel,
+  StatusBadge,
   Surface,
   TextField,
 } from "../components";
 import { destinations } from "../home/fixtures";
 import { colors, spacing } from "../theme";
 import type { DemoHostSpot, DemoSpotListingMode } from "./demoHostSpots";
-import { loadDemoHostSpots, saveDemoHostSpots } from "./demoHostSpots";
+import { loadLocalDemoHostSpots, saveDemoHostSpots } from "./demoHostSpots";
 import type { RootStackScreenProps } from "./types";
-import { WhereToCard } from "./WhereToCard";
 
 const emptyCatalogForm = {
   garageName: "",
@@ -38,10 +39,11 @@ export function HostReviewScreen({
   const [catalogFormOpen, setCatalogFormOpen] = useState(false);
   const [editingCatalogId, setEditingCatalogId] = useState<string | null>(null);
 
-  const refresh = async () => setSpots(await loadDemoHostSpots());
+  const refresh = async () =>
+    setSpots(await loadLocalDemoHostSpots());
   useEffect(() => {
     let active = true;
-    void loadDemoHostSpots()
+    void loadLocalDemoHostSpots()
       .then((all) => {
         if (active) setSpots(all);
       })
@@ -60,7 +62,7 @@ export function HostReviewScreen({
     setBusyId(spot.id);
     setError("");
     try {
-      const all = await loadDemoHostSpots();
+      const all = await loadLocalDemoHostSpots();
       await saveDemoHostSpots(
         all.map((item) =>
           item.id === spot.id
@@ -92,7 +94,7 @@ export function HostReviewScreen({
     }
     setBusyId(editingCatalogId ?? "new-catalog");
     try {
-      const all = await loadDemoHostSpots();
+      const all = await loadLocalDemoHostSpots();
       const previous = editingCatalogId
         ? all.find((spot) => spot.id === editingCatalogId)
         : undefined;
@@ -169,11 +171,11 @@ export function HostReviewScreen({
 
   return (
     <Screen scrollable contentStyle={styles.content}>
+      <Action label="Volver" variant="secondary" onPress={() => navigation.goBack()} />
       <View style={styles.brandRow}>
         <BrandMark />
         <AppText variant="label">IZIPARK · ADMINISTRACIÓN DE PRUEBA</AppText>
       </View>
-      <WhereToCard />
       <Surface elevated style={styles.hero}>
         <AppText color="onPrimary" variant="caption">
           HERRAMIENTAS DE PRODUCTO
@@ -197,7 +199,11 @@ export function HostReviewScreen({
         EN REVISIÓN · {pending.length}
       </AppText>
       {loading ? (
-        <AppText color="muted">Cargando cola…</AppText>
+        <StatePanel
+          kind="loading"
+          title="Cargando publicaciones"
+          description="Estamos buscando los envíos pendientes de revisión."
+        />
       ) : pending.length ? (
         pending.map((spot) => (
           <Surface key={spot.id} style={styles.card}>
@@ -273,9 +279,11 @@ export function HostReviewScreen({
           </Surface>
         ))
       ) : (
-        <Surface style={styles.card}>
-          <AppText color="muted">No hay publicaciones pendientes.</AppText>
-        </Surface>
+        <StatePanel
+          kind="empty"
+          title="No hay publicaciones pendientes"
+          description="Los nuevos envíos aparecerán acá para revisión manual."
+        />
       )}
 
       <AppText color="muted" variant="caption" style={styles.groupHeading}>
@@ -287,13 +295,14 @@ export function HostReviewScreen({
           <AppText color="muted">
             {spot.address} · {spot.locality}
           </AppText>
-          <AppText color="primary" variant="caption">
-            {spot.status === "approved"
+          <StatusBadge
+            label={spot.status === "approved"
               ? "Visible en el catálogo"
               : spot.status === "paused"
                 ? "Pausada"
                 : "Archivada"}
-          </AppText>
+            tone={spot.status === "approved" ? "published" : "neutral"}
+          />
           {spot.status !== "archived" ? (
             <Action
               label="Editar ficha"

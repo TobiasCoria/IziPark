@@ -1,10 +1,12 @@
 import { useState } from "react";
-import { StyleSheet, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, TextInput, View } from "react-native";
 import type { TextInputProps } from "react-native";
 import type { ReactNode } from "react";
 
 import { colors, radii, spacing, typography } from "../theme";
 import { AppText } from "./AppText";
+import { darkColors } from "../theme/tokens";
+import { useAppExperience } from "../navigation/AppExperience";
 
 export interface TextFieldProps extends Omit<
   TextInputProps,
@@ -13,7 +15,9 @@ export interface TextFieldProps extends Omit<
   label: string;
   hint?: string;
   leadingIcon?: ReactNode;
+  trailingAction?: ReactNode;
   disabled?: boolean;
+  onLeadingIconPress?: () => void;
 }
 
 type TextInputFocusEvent = Parameters<
@@ -24,7 +28,9 @@ export function TextField({
   label,
   hint,
   leadingIcon,
+  trailingAction,
   disabled = false,
+  onLeadingIconPress,
   accessibilityLabel = label,
   accessibilityHint = hint,
   accessibilityState,
@@ -32,6 +38,8 @@ export function TextField({
   onFocus,
   ...props
 }: TextFieldProps) {
+  const { darkMode } = useAppExperience();
+  const palette = darkMode ? darkColors : colors;
   const [focused, setFocused] = useState(false);
 
   const handleFocus = (event: TextInputFocusEvent) => {
@@ -46,16 +54,43 @@ export function TextField({
 
   return (
     <View style={styles.group}>
-      <AppText variant="label">{label}</AppText>
+      <AppText color="primary" variant="overline" style={styles.label}>
+        {label}
+      </AppText>
       {leadingIcon ? (
         <View
           style={[
             styles.inputFrame,
+            darkMode && styles.inputFrameDark,
             focused && styles.inputFrameFocused,
+            focused && darkMode && styles.inputFrameFocusedDark,
             disabled && styles.inputFrameDisabled,
+            disabled && darkMode && styles.inputFrameDisabledDark,
           ]}
         >
-          <View style={styles.leadingIcon}>{leadingIcon}</View>
+          {onLeadingIconPress ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Buscar"
+              hitSlop={6}
+              onPress={onLeadingIconPress}
+              style={[
+                styles.leadingIcon,
+                darkMode && styles.leadingIconDark,
+                styles.leadingIconAction,
+                darkMode && styles.leadingIconActionDark,
+              ]}
+              disabled={disabled}
+            >
+              {leadingIcon}
+            </Pressable>
+          ) : (
+            <View
+              style={[styles.leadingIcon, darkMode && styles.leadingIconDark]}
+            >
+              {leadingIcon}
+            </View>
+          )}
           <TextInput
             {...props}
             accessibilityHint={accessibilityHint}
@@ -64,14 +99,16 @@ export function TextField({
             editable={!disabled}
             onBlur={handleBlur}
             onFocus={handleFocus}
-            placeholderTextColor={colors.textMuted}
-            selectionColor={colors.primary}
+            placeholderTextColor={palette.textMuted}
+            selectionColor={palette.primary}
             style={[
               styles.input,
+              darkMode && styles.inputDark,
               styles.inputWithIcon,
               disabled && styles.inputDisabled,
             ]}
           />
+          {trailingAction}
         </View>
       ) : (
         <TextInput
@@ -82,11 +119,13 @@ export function TextField({
           editable={!disabled}
           onBlur={handleBlur}
           onFocus={handleFocus}
-          placeholderTextColor={colors.textMuted}
-          selectionColor={colors.primary}
+          placeholderTextColor={palette.textMuted}
+          selectionColor={palette.primary}
           style={[
             styles.input,
-            focused && styles.inputFocused,
+            darkMode && styles.inputDark,
+            focused && !darkMode && styles.inputFocused,
+            focused && darkMode && styles.inputFocusedDark,
             disabled && styles.inputDisabled,
           ]}
         />
@@ -104,28 +143,43 @@ const styles = StyleSheet.create({
   group: {
     gap: spacing.sm,
   },
+  label: { letterSpacing: 0.65, textTransform: "uppercase" },
   input: {
-    minHeight: 48,
+    minHeight: 54,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radii.md,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.resultCard,
     color: colors.text,
     fontSize: typography.body.fontSize,
     lineHeight: typography.body.lineHeight,
   },
+  inputDark: {
+    backgroundColor: darkColors.surface,
+    borderColor: darkColors.border,
+    color: darkColors.text,
+  },
   inputFrame: {
-    minHeight: 52,
+    minHeight: 54,
     flexDirection: "row",
     alignItems: "center",
     paddingLeft: spacing.md,
     paddingRight: spacing.sm,
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radii.md,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.resultCard,
+  },
+  inputFrameDark: {
+    borderColor: darkColors.border,
+    backgroundColor: darkColors.surface,
+  },
+  inputFrameFocusedDark: { borderColor: darkColors.focus },
+  inputFrameDisabledDark: {
+    backgroundColor: darkColors.disabled,
+    borderColor: darkColors.disabledText,
   },
   inputFrameFocused: {
     borderWidth: 2,
@@ -138,13 +192,16 @@ const styles = StyleSheet.create({
     borderColor: colors.disabledText,
   },
   leadingIcon: {
-    width: 36,
-    height: 36,
+    width: 34,
+    height: 34,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: radii.sm,
     backgroundColor: colors.primaryMuted,
   },
+  leadingIconDark: { backgroundColor: darkColors.primaryMuted },
+  leadingIconAction: { borderWidth: 1, borderColor: colors.border },
+  leadingIconActionDark: { borderColor: darkColors.border },
   inputWithIcon: {
     flex: 1,
     minHeight: 50,
@@ -157,6 +214,12 @@ const styles = StyleSheet.create({
   inputFocused: {
     borderWidth: 2,
     borderColor: colors.focus,
+    paddingHorizontal: spacing.lg - 1,
+    paddingVertical: spacing.md - 1,
+  },
+  inputFocusedDark: {
+    borderWidth: 2,
+    borderColor: darkColors.focus,
     paddingHorizontal: spacing.lg - 1,
     paddingVertical: spacing.md - 1,
   },

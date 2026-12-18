@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useEffect, useRef } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import type {
   ScrollViewProps,
@@ -10,10 +11,17 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { colors, radii, spacing } from "../theme";
 import { AppText } from "./AppText";
+import { darkColors } from "../theme/tokens";
+import { useAppExperience } from "../navigation/AppExperience";
 
 interface ScreenBaseProps {
   children: ReactNode;
   contentStyle?: StyleProp<ViewStyle>;
+  footer?: ReactNode;
+  scrollToEndKey?: string | number;
+  onScrollViewReady?: (scrollView: ScrollView | null) => void;
+  fullBleed?: boolean;
+  decorativeBackdrop?: boolean;
 }
 
 type StaticScreenProps = ScreenBaseProps &
@@ -22,53 +30,120 @@ type StaticScreenProps = ScreenBaseProps &
   };
 
 type ScrollableScreenProps = ScreenBaseProps &
-  Omit<ScrollViewProps, "children" | "contentContainerStyle" | "style"> & {
+  Omit<
+    ScrollViewProps,
+    "children" | "contentContainerStyle" | "style" | "ref"
+  > & {
     scrollable: true;
   };
 
 export type ScreenProps = StaticScreenProps | ScrollableScreenProps;
 
 export function Screen(props: ScreenProps) {
-  const { children, contentStyle, scrollable, ...rest } = props;
+  const { darkMode } = useAppExperience();
+  const screenColors = darkMode ? darkColors : colors;
+  const {
+    children,
+    contentStyle,
+    footer,
+    scrollable,
+    scrollToEndKey,
+    onScrollViewReady,
+    fullBleed = false,
+    decorativeBackdrop = true,
+    ...rest
+  } = props;
+  const safeAreaEdges = fullBleed
+    ? (["right", "left"] as const)
+    : (["right", "bottom", "left"] as const);
+  const scrollRef = useRef<ScrollView | null>(null);
+
+  useEffect(() => {
+    if (!scrollable || scrollToEndKey === undefined) return;
+    const frame = requestAnimationFrame(() => {
+      scrollRef.current?.scrollToEnd({ animated: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [scrollable, scrollToEndKey]);
 
   if (scrollable) {
     return (
-      <SafeAreaView edges={["right", "bottom", "left"]} style={styles.safeArea}>
-        <CityBackdrop />
-        <ScrollView
-          {...(rest as Omit<
-            ScrollableScreenProps,
-            keyof ScreenBaseProps | "scrollable"
-          >)}
-          contentContainerStyle={[styles.content, contentStyle]}
-          keyboardShouldPersistTaps="handled"
-          style={styles.fill}
-        >
-          {children}
-        </ScrollView>
+      <SafeAreaView
+        edges={safeAreaEdges}
+        style={[styles.safeArea, { backgroundColor: screenColors.background }]}
+      >
+        {decorativeBackdrop ? <CityBackdrop darkMode={darkMode} /> : null}
+        <View style={styles.fill}>
+          <ScrollView
+            ref={(node) => {
+              scrollRef.current = node;
+              onScrollViewReady?.(node);
+            }}
+            {...(rest as Omit<
+              ScrollableScreenProps,
+              keyof ScreenBaseProps | "scrollable"
+            >)}
+            contentContainerStyle={[
+              styles.content,
+              !fullBleed && styles.contentConstrained,
+              contentStyle,
+            ]}
+            keyboardShouldPersistTaps="handled"
+            removeClippedSubviews={false}
+            style={styles.fill}
+          >
+            {children}
+          </ScrollView>
+          {footer ? (
+            <View
+              style={[
+                styles.footer,
+                {
+                  backgroundColor: screenColors.background,
+                  borderTopColor: screenColors.border,
+                },
+              ]}
+            >
+              {footer}
+            </View>
+          ) : null}
+        </View>
       </SafeAreaView>
     );
   }
 
   return (
-    <SafeAreaView edges={["right", "bottom", "left"]} style={styles.safeArea}>
-      <CityBackdrop />
+    <SafeAreaView
+      edges={safeAreaEdges}
+      style={[styles.safeArea, { backgroundColor: screenColors.background }]}
+    >
+      {decorativeBackdrop ? <CityBackdrop darkMode={darkMode} /> : null}
       <View
         {...(rest as Omit<
           StaticScreenProps,
           keyof ScreenBaseProps | "scrollable"
         >)}
-        style={[styles.content, styles.fill, contentStyle]}
+        style={[
+          styles.content,
+          !fullBleed && styles.contentConstrained,
+          styles.fill,
+          contentStyle,
+        ]}
       >
         {children}
+        {footer}
       </View>
     </SafeAreaView>
   );
 }
 
-function CityBackdrop() {
+function CityBackdrop({ darkMode }: { darkMode: boolean }) {
   return (
-    <View accessible={false} pointerEvents="none" style={styles.backdrop}>
+    <View
+      accessible={false}
+      pointerEvents="none"
+      style={[styles.backdrop, darkMode && styles.backdropDark]}
+    >
       <View style={styles.cityGrid}>
         <View style={[styles.block, styles.blockOne]} />
         <View style={[styles.block, styles.blockTwo]} />
@@ -143,13 +218,14 @@ const styles = StyleSheet.create({
     left: 0,
     overflow: "hidden",
   },
+  backdropDark: { opacity: 0.14 },
   cityGrid: {
     position: "absolute",
     top: 120,
     right: -44,
     width: 220,
     height: 250,
-    opacity: 0.58,
+    opacity: 0.07,
   },
   block: {
     position: "absolute",
@@ -345,7 +421,7 @@ const styles = StyleSheet.create({
     left: -126,
     width: 220,
     height: 190,
-    opacity: 0.3,
+    opacity: 0.12,
   },
   lowerBlockOne: {
     top: 12,
@@ -389,8 +465,19 @@ const styles = StyleSheet.create({
   fill: {
     flex: 1,
   },
+  footer: {
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
   content: {
-    paddingHorizontal: spacing.xl,
+    paddingHorizontal: spacing.screen,
     paddingVertical: spacing.xl,
+  },
+  contentConstrained: {
+    width: "100%",
+    maxWidth: 720,
+    alignSelf: "center",
   },
 });

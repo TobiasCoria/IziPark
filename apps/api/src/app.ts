@@ -1,20 +1,63 @@
 import { randomUUID } from "node:crypto";
-import Fastify, { type FastifyReply } from "fastify";
+import Fastify from "fastify";
 import type {
   ApiErrorResponse,
+  AccountMovement,
+  AccountMovementsResponse,
+  SaveParkedLocationRequest,
+  SavedParkedLocation,
+  SavedParkedLocationResponse,
+  SaveCopilotConversationRequest,
+  CopilotParkingCatalogItem,
+  CopilotParkingCatalogResponse,
+  CopilotAnswerRequest,
+  CopilotAnswerResponse,
   AvailabilityResponse,
   CreateHoldRequest,
   CreateParkingReviewRequest,
   CompleteDemoStayResponse,
+  ConfirmDemoExtensionRequest,
+  ConfirmDemoExtensionResponse,
+  DemoCurrentStayResponse,
+  DemoExtensionQuoteRequest,
+  DemoExtensionQuoteResponse,
+  DemoStaySummary,
   DemoPaymentRequest,
   DemoPaymentResponse,
   HealthResponse,
   HoldResponse,
   QuoteResponse,
   QuoteRequest,
+  MapsRouteRequest,
+  MapsRouteResponse,
+  MapsPlacesAutocompleteRequest,
+  MapsPlacesAutocompleteResponse,
+  MapsDestinationParkingInsightRequest,
+  MapsDestinationParkingInsightResponse,
+  MapsPlaceResolveRequest,
+  MapsPlaceResolution,
+  MapsParkingNearbyRequest,
+  MapsParkingNearbyResponse,
   ParkingRatingSummaryResponse,
   ParkingReviewItem,
 } from "@izipark/contracts";
+import { isAvailabilityReportFresh } from "@izipark/contracts";
+import { sendApiError } from "./http/apiError.js";
+import { registerMapsRoutes } from "./routes/maps.js";
+import { registerCopilotRoutes } from "./routes/copilot.js";
+import { registerCatalogRoutes } from "./routes/catalog.js";
+import { registerAccountRoutes } from "./routes/account.js";
+import { registerBookingRoutes } from "./routes/bookings.js";
+import { getSupabaseRestConfig } from "./repositories/supabaseRest.js";
+import {
+  allowApiRequest,
+  RateLimitStorageUnavailable,
+} from "./platform/rateLimiter.js";
+import {
+  recordApiResponse,
+  recordAvailabilityFreshness,
+  recordProviderRequest,
+} from "./platform/telemetry.js";
 import {
   createDemoQuote,
   demoPricingConfig,
@@ -31,12 +74,12 @@ interface AuthenticatedUser {
   accessToken: string;
 }
 
-interface StoredQuote {
+export interface StoredQuote {
   userId: string;
   quote: QuoteResponse;
 }
 
-interface DemoHold {
+export interface DemoHold {
   holdId: string;
   userId: string;
   quote: QuoteResponse;
@@ -48,7 +91,7 @@ interface DemoHold {
   demoPayment?: DemoPaymentResponse;
 }
 
-interface DemoStay {
+export interface DemoStay {
   bookingId: string;
   userId: string;
   spaceId: string;
@@ -58,29 +101,34 @@ interface DemoStay {
   completedAt?: string;
 }
 
-interface StoredParkingReview {
+interface SupabaseDemoBookingRow {
+  booking_id: string;
+  user_id: string;
+  space_id: string;
+  starts_at: string;
+  ends_at: string;
+  quote: QuoteResponse;
+  status: "confirmed" | "completed";
+  created_at: string;
+  completed_at: string | null;
+}
+
+export interface StoredExtensionQuote {
+  userId: string;
+  bookingId: string;
+  quote: QuoteResponse;
+  previousEndsAt: string;
+  result?: ConfirmDemoExtensionResponse;
+}
+
+export interface StoredParkingReview {
   userId: string;
   review: ParkingReviewItem;
 }
 
 const DEMO_HOLD_DURATION_MS = 3 * 60 * 1000;
 
-function sendApiError(
-  reply: FastifyReply,
-  requestId: string,
-  statusCode: number,
-  code: string,
-  message: string,
-  retryable = false,
-) {
-  const body: ApiErrorResponse = {
-    error: { code, message, retryable, correlationId: requestId },
-  };
-
-  return reply.code(statusCode).send(body);
-}
-
-async function authenticateSupabase(
+export async function authenticateSupabase(
   authorization: string | undefined,
 ): Promise<
   | { ok: true; value: AuthenticatedUser }
@@ -155,7 +203,7 @@ async function authenticateSupabase(
   }
 }
 
-async function getOwnedSavedVehiclePlate(
+export async function getOwnedSavedVehiclePlate(
   vehicleId: string,
   accessToken: string,
 ): Promise<string | null | undefined> {
@@ -195,13 +243,782 @@ async function getOwnedSavedVehiclePlate(
   }
 }
 
+interface SupabaseMovementRow {
+  id: string;
+  kind: AccountMovement["kind"];
+  reference_id: string;
+  title: string;
+  summary: string;
+  details: Record<string, unknown>;
+  created_at: string;
+  expires_at: string;
+}
+
+export async function saveVisitMovement(
+  authentication: AuthenticatedUser,
+  input: {
+    bookingId: string;
+    title: string;
+    spaceId: string;
+    stars: number;
+    reviewId: string;
+  },
+): Promise<boolean> {
+  const config = getSupabaseRestConfig();
+  if (!config) return false;
+  try {
+    const response = await fetch(
+      `${config.baseUrl}/account_movements?on_conflict=user_id,kind,reference_id`,
+      {
+        method: "POST",
+        headers: {
+          apikey: config.publishableKey,
+          authorization: `Bearer ${authentication.accessToken}`,
+          "content-type": "application/json",
+          prefer: "resolution=merge-duplicates,return=minimal",
+        },
+        body: JSON.stringify({
+          user_id: authentication.user.id,
+          kind: "garage_visit",
+          reference_id: input.bookingId,
+          title: input.title,
+          summary: `Estadía completada · ${input.stars}/5 estrellas`,
+          details: {
+            spaceId: input.spaceId,
+            stars: input.stars,
+            reviewId: input.reviewId,
+            verifiedStay: true,
+          },
+        }),
+      },
+    );
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+const knownOsmParkingLocations: Record<
+  string,
+  {
+    type: "node" | "way";
+    id: string;
+    title: string;
+    address: string;
+    destinationId: string;
+  }
+> = {
+  "osm-parking-corrientes": {
+    type: "node",
+    id: "5810155053",
+    title: "Parking Corrientes",
+    address: "Corrientes · Rosario",
+    destinationId: "monumento-bandera",
+  },
+  "osm-paraguay-parking": {
+    type: "way",
+    id: "276767014",
+    title: "Paraguay Parking",
+    address: "Rosario, Santa Fe",
+    destinationId: "monumento-bandera",
+  },
+  "osm-cartamarca": {
+    type: "node",
+    id: "5355902916",
+    title: "Estacionamiento Cartamarca",
+    address: "Catamarca · Rosario",
+    destinationId: "riomio",
+  },
+  "osm-pellegrini-parking": {
+    type: "way",
+    id: "397523696",
+    title: "Pellegrini Parking",
+    address: "Rosario, Santa Fe",
+    destinationId: "estadio-marcelo-bielsa",
+  },
+  "osm-virasoro": {
+    type: "node",
+    id: "11071228605",
+    title: "Estacionamiento en Virasoro",
+    address: "Virasoro · Rosario",
+    destinationId: "estadio-marcelo-bielsa",
+  },
+};
+
+const knownDestinationIds = new Set([
+  "monumento-bandera",
+  "estadio-marcelo-bielsa",
+  "riomio",
+]);
+
+export async function validateParkedLocationSource(
+  request: SaveParkedLocationRequest,
+): Promise<boolean | undefined> {
+  if (
+    request.parkingKind === "private_space" ||
+    !knownDestinationIds.has(request.destinationId)
+  ) {
+    return false;
+  }
+  if (request.source === "openstreetmap") {
+    const expected = knownOsmParkingLocations[request.spaceId];
+    return Boolean(
+      expected &&
+      request.parkingKind === "traditional_parking" &&
+      request.title === expected.title &&
+      request.address === expected.address &&
+      request.destinationId === expected.destinationId &&
+      request.osmElement?.type === expected.type &&
+      request.osmElement.id === expected.id,
+    );
+  }
+  if (request.source !== "approved_catalog" || request.osmElement) return false;
+
+  const config = getSupabaseRestConfig();
+  if (!config) return undefined;
+  try {
+    const url = new URL(`${config.baseUrl}/copilot_parking_catalog`);
+    url.searchParams.set(
+      "select",
+      "id,listing_mode,garage_type,garage_name,address,locality,reference_destination_id",
+    );
+    url.searchParams.set("id", `eq.${request.spaceId}`);
+    url.searchParams.set("listing_mode", "eq.informational");
+    url.searchParams.set("limit", "1");
+    const response = await fetch(url, {
+      headers: { apikey: config.publishableKey },
+    });
+    if (!response.ok) return undefined;
+    const rows = (await response.json()) as Array<{
+      id: string;
+      listing_mode: string;
+      garage_type: string;
+      garage_name: string;
+      address: string;
+      locality: string;
+      reference_destination_id: string;
+    }>;
+    const row = rows[0];
+    if (!row) return false;
+    return (
+      row.id === request.spaceId &&
+      row.listing_mode === "informational" &&
+      row.garage_type === "traditional" &&
+      row.reference_destination_id === request.destinationId &&
+      row.garage_name === request.title &&
+      `${row.address} · ${row.locality}` === request.address
+    );
+  } catch {
+    return undefined;
+  }
+}
+
+export async function saveParkedLocationMovement(
+  authentication: AuthenticatedUser,
+  request: SaveParkedLocationRequest,
+): Promise<SavedParkedLocation | undefined> {
+  const config = getSupabaseRestConfig();
+  if (!config) return undefined;
+  const now = new Date();
+  const savedAt = now.toISOString();
+  const expiresAt = oneCalendarMonthFrom(now).toISOString();
+  const locationId = randomUUID();
+  const location: SavedParkedLocation = {
+    locationId,
+    spaceId: request.spaceId,
+    title: redactSensitiveText(request.title).slice(0, 160),
+    address: redactSensitiveText(request.address).slice(0, 240),
+    destinationId: request.destinationId,
+    source: request.source,
+    ...(request.osmElement ? { osmElement: request.osmElement } : {}),
+    savedAt,
+    expiresAt,
+  };
+  try {
+    const response = await fetch(`${config.baseUrl}/account_movements`, {
+      method: "POST",
+      headers: {
+        apikey: config.publishableKey,
+        authorization: `Bearer ${authentication.accessToken}`,
+        "content-type": "application/json",
+        prefer: "return=minimal",
+      },
+      body: JSON.stringify({
+        user_id: authentication.user.id,
+        kind: "parked_location",
+        reference_id: locationId,
+        title: location.title,
+        summary: `Auto estacionado cerca de ${location.address}`.slice(0, 500),
+        details: {
+          spaceId: location.spaceId,
+          address: location.address,
+          destinationId: location.destinationId,
+          source: location.source,
+          ...(location.osmElement ? { osmElement: location.osmElement } : {}),
+        },
+        expires_at: expiresAt,
+      }),
+    });
+    return response.ok ? location : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function loadLatestParkedLocation(
+  authentication: AuthenticatedUser,
+): Promise<SavedParkedLocation | null | undefined> {
+  const config = getSupabaseRestConfig();
+  if (!config) return undefined;
+  try {
+    const url = new URL(`${config.baseUrl}/account_movements`);
+    url.searchParams.set(
+      "select",
+      "reference_id,title,created_at,expires_at,details",
+    );
+    url.searchParams.set("user_id", `eq.${authentication.user.id}`);
+    url.searchParams.set("kind", "eq.parked_location");
+    url.searchParams.set("expires_at", `gt.${new Date().toISOString()}`);
+    url.searchParams.set("order", "created_at.desc");
+    url.searchParams.set("limit", "1");
+    const response = await fetch(url, {
+      headers: {
+        apikey: config.publishableKey,
+        authorization: `Bearer ${authentication.accessToken}`,
+      },
+    });
+    if (!response.ok) return undefined;
+    const rows = (await response.json()) as Array<{
+      reference_id: string;
+      title: string;
+      created_at: string;
+      expires_at: string;
+      details: Record<string, unknown>;
+    }>;
+    const row = rows[0];
+    if (
+      !row ||
+      typeof row.details.spaceId !== "string" ||
+      typeof row.details.address !== "string" ||
+      typeof row.details.destinationId !== "string" ||
+      (row.details.source !== "openstreetmap" &&
+        row.details.source !== "approved_catalog")
+    ) {
+      return null;
+    }
+    const osmElement = row.details.osmElement;
+    const validOsmElement: SavedParkedLocation["osmElement"] =
+      typeof osmElement === "object" &&
+      osmElement !== null &&
+      "type" in osmElement &&
+      (osmElement.type === "node" || osmElement.type === "way") &&
+      "id" in osmElement &&
+      typeof osmElement.id === "string"
+        ? { type: osmElement.type, id: osmElement.id }
+        : undefined;
+    return {
+      locationId: row.reference_id,
+      spaceId: row.details.spaceId,
+      title: row.title,
+      address: row.details.address,
+      destinationId: row.details.destinationId,
+      source: row.details.source,
+      ...(validOsmElement ? { osmElement: validOsmElement } : {}),
+      savedAt: row.created_at,
+      expiresAt: row.expires_at,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+export function redactSensitiveText(value: string): string {
+  return value
+    .replace(
+      /\b(CBU|CVU)\s*(?:n[roº°.]?\s*)?[:#-]?\s*\d[\d\s-]{18,24}\b/gi,
+      "$1 [oculto]",
+    )
+    .replace(/\b\d{22}\b/g, "[CBU/CVU oculto]")
+    .replace(/\bDNI\s*(?:n[roº°.]?\s*)?[:#-]?\s*\d{7,8}\b/gi, "DNI [oculto]")
+    .replace(
+      /\b(?:CVV|CVC|código de seguridad)\s*[:#-]?\s*\d{3,4}\b/gi,
+      "código [oculto]",
+    )
+    .replace(/(?:\b\d[ -]?){13,19}\b/g, "[tarjeta oculta]")
+    .replace(
+      /\b(?:[A-Z]{2}\s?\d{3}\s?[A-Z]{2}|[A-Z]{3}\s?\d{3})\b/gi,
+      "[patente oculta]",
+    )
+    .replace(/\b\d{7,8}\b/g, "[identificador oculto]")
+    .replace(/\b\d{4}-\d{2}-\d{2}\b/g, "[fecha personal oculta]")
+    .replace(
+      /-?\d{1,3}\.\d{4,}\s*[,;]\s*-?\d{1,3}\.\d{4,}/g,
+      "[coordenadas ocultas]",
+    )
+    .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "[email oculto]")
+    .replace(/\+?\d[\d ()-]{7,}\d/g, "[teléfono oculto]");
+}
+
+interface CopilotCatalogRow {
+  id: string;
+  garage_name: string;
+  address: string;
+  locality: string;
+  reference_destination_id: string;
+  destination_distance_meters: number;
+  latitude: number | null;
+  longitude: number | null;
+  garage_type: "private" | "traditional";
+  covered: "covered" | "open";
+  max_vehicle_length_cm: number | null;
+  max_vehicle_width_cm: number | null;
+  max_vehicle_height_cm: number | null;
+  dimensions_source: "host_reported" | "unverified";
+  capacity: number;
+  schedule: string;
+  hourly_rate_ars: number | null;
+  weekly_rate_ars: number | null;
+  access_rules: string;
+  restrictions: string;
+  description: string;
+  listing_mode: "reservable" | "informational";
+  source: "host_submission";
+  publication_verification: "approved_for_publication";
+  availability_status: "unverified" | "host_reported";
+  pricing_verification: "host_reported";
+  updated_at: string;
+  available_spaces: number | null;
+  availability_updated_at: string | null;
+}
+
+export async function loadCopilotCatalogForAnswer(
+  limit = 30,
+): Promise<CopilotParkingCatalogItem[]> {
+  const config = getSupabaseRestConfig();
+  if (!config) return [];
+  try {
+    const url = new URL(`${config.baseUrl}/copilot_parking_catalog`);
+    url.searchParams.set(
+      "select",
+      "id,garage_name,address,locality,reference_destination_id,destination_distance_meters,garage_type,covered,capacity,schedule,hourly_rate_ars,weekly_rate_ars,access_rules,restrictions,description,listing_mode,source,publication_verification,availability_status,pricing_verification,updated_at,latitude,longitude,available_spaces,availability_updated_at,max_vehicle_length_cm,max_vehicle_width_cm,max_vehicle_height_cm,dimensions_source",
+    );
+    url.searchParams.set("order", "updated_at.desc");
+    url.searchParams.set("limit", String(Math.min(1_000, Math.max(1, limit))));
+    const response = await fetch(url, {
+      headers: { apikey: config.publishableKey },
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (!response.ok) return [];
+    const rows = (await response.json()) as CopilotCatalogRow[];
+    recordAvailabilityFreshness({
+      fresh: rows.filter((row) =>
+        isAvailabilityReportFresh(
+          row.availability_status,
+          row.availability_updated_at,
+        ),
+      ).length,
+      stale: rows.filter(
+        (row) =>
+          row.availability_status === "host_reported" &&
+          !isAvailabilityReportFresh(
+            row.availability_status,
+            row.availability_updated_at,
+          ),
+      ).length,
+      unreported: rows.filter(
+        (row) => row.availability_status !== "host_reported",
+      ).length,
+    });
+    return rows.map((row) => {
+      const reportIsFresh = isAvailabilityReportFresh(
+        row.availability_status,
+        row.availability_updated_at,
+      );
+      return {
+        id: row.id,
+        name: redactSensitiveText(row.garage_name),
+        address: redactSensitiveText(row.address),
+        locality: redactSensitiveText(row.locality),
+        referenceDestinationId: row.reference_destination_id,
+        destinationDistanceMeters: row.destination_distance_meters,
+        garageType: row.garage_type,
+        covered: row.covered,
+        maxVehicleLengthCm: row.max_vehicle_length_cm,
+        maxVehicleWidthCm: row.max_vehicle_width_cm,
+        maxVehicleHeightCm: row.max_vehicle_height_cm,
+        dimensionsSource: row.dimensions_source,
+        capacity: row.capacity,
+        schedule: redactSensitiveText(row.schedule),
+        hourlyRateArs: row.hourly_rate_ars,
+        weeklyRateArs: row.weekly_rate_ars,
+        accessRules: redactSensitiveText(row.access_rules),
+        restrictions: redactSensitiveText(row.restrictions),
+        description: redactSensitiveText(row.description),
+        listingMode: row.listing_mode,
+        source: row.source,
+        publicationVerification: row.publication_verification,
+        availabilityStatus: reportIsFresh ? "host_reported" : "unverified",
+        pricingVerification: row.pricing_verification,
+        updatedAt: row.updated_at,
+        location:
+          typeof row.latitude === "number" && typeof row.longitude === "number"
+            ? { latitude: row.latitude, longitude: row.longitude }
+            : null,
+        availableSpaces: reportIsFresh ? row.available_spaces : null,
+        availabilityUpdatedAt: row.availability_updated_at,
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+export function getCopilotSafeMessages(
+  messages: CopilotAnswerRequest["messages"],
+) {
+  return messages
+    .slice(-8)
+    .filter(
+      (message) =>
+        !/\b(?:saldo|balance|DNI|tarjeta|CVV|CVC|CBU|CVU|patente|tel[eé]fono|email|correo|donde dej[eé] el auto|ubicaci[oó]n guardada|tu estad[ií]a activa|mi estad[ií]a|mi estancia|reserva activa|tu saldo|guardaste|seg[uú]n tus movimientos|mis movimientos|actividades|mis veh[ií]culos|mi veh[ií]culo|mis publicaciones|mis garages|mi garage|retiro|cobro)\b/i.test(
+          message.content,
+        ),
+    )
+    .map((message) => ({
+      role: message.role === "assistant" ? "model" : "user",
+      parts: [{ text: redactSensitiveText(message.content).slice(0, 2_000) }],
+    }));
+}
+
+export function distanceBetweenCoordinates(
+  from: { latitude: number; longitude: number },
+  to: { latitude: number; longitude: number },
+): number {
+  const radians = (value: number) => (value * Math.PI) / 180;
+  const latitudeDelta = radians(to.latitude - from.latitude);
+  const longitudeDelta = radians(to.longitude - from.longitude);
+  const haversine =
+    Math.sin(latitudeDelta / 2) ** 2 +
+    Math.cos(radians(from.latitude)) *
+      Math.cos(radians(to.latitude)) *
+      Math.sin(longitudeDelta / 2) ** 2;
+  return (
+    6_371_000 * 2 * Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine))
+  );
+}
+
+function oneCalendarMonthFrom(date: Date): Date {
+  const result = new Date(date);
+  const originalDay = result.getUTCDate();
+  result.setUTCDate(1);
+  result.setUTCMonth(result.getUTCMonth() + 1);
+  const lastDay = new Date(
+    Date.UTC(result.getUTCFullYear(), result.getUTCMonth() + 1, 0),
+  ).getUTCDate();
+  result.setUTCDate(Math.min(originalDay, lastDay));
+  return result;
+}
+
+export async function saveCopilotConversation(
+  authentication: AuthenticatedUser,
+  request: SaveCopilotConversationRequest,
+): Promise<boolean> {
+  const config = getSupabaseRestConfig();
+  if (!config) return false;
+  try {
+    const expiresAt = oneCalendarMonthFrom(new Date());
+    const messages = request.messages.map((message) => ({
+      ...message,
+      content: redactSensitiveText(message.content),
+    }));
+    const firstUserMessage = messages.find(({ role }) => role === "user");
+    const summary = (firstUserMessage?.content ?? "Conversación con Copilot")
+      .replace(/\s+/g, " ")
+      .slice(0, 500);
+    const response = await fetch(
+      `${config.baseUrl}/account_movements?on_conflict=user_id,kind,reference_id`,
+      {
+        method: "POST",
+        headers: {
+          apikey: config.publishableKey,
+          authorization: `Bearer ${authentication.accessToken}`,
+          "content-type": "application/json",
+          prefer: "resolution=merge-duplicates,return=minimal",
+        },
+        body: JSON.stringify({
+          user_id: authentication.user.id,
+          kind: "copilot_conversation",
+          reference_id: request.conversationId,
+          title: redactSensitiveText(request.title).slice(0, 160),
+          summary,
+          details: { messages, context: request.context ?? {} },
+          expires_at: expiresAt.toISOString(),
+        }),
+      },
+    );
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function loadAccountMovements(
+  authentication: AuthenticatedUser,
+): Promise<AccountMovement[] | undefined> {
+  const config = getSupabaseRestConfig();
+  if (!config) return undefined;
+  try {
+    const headers = {
+      apikey: config.publishableKey,
+      authorization: `Bearer ${authentication.accessToken}`,
+    };
+    const expiredUrl = new URL(`${config.baseUrl}/account_movements`);
+    expiredUrl.searchParams.set("user_id", `eq.${authentication.user.id}`);
+    expiredUrl.searchParams.set(
+      "expires_at",
+      `lte.${new Date().toISOString()}`,
+    );
+    await fetch(expiredUrl, { method: "DELETE", headers });
+
+    const url = new URL(`${config.baseUrl}/account_movements`);
+    url.searchParams.set(
+      "select",
+      "id,kind,reference_id,title,summary,details,created_at,expires_at",
+    );
+    url.searchParams.set("user_id", `eq.${authentication.user.id}`);
+    url.searchParams.set("expires_at", `gt.${new Date().toISOString()}`);
+    url.searchParams.set("order", "created_at.desc");
+    url.searchParams.set("limit", "100");
+    const response = await fetch(url, { headers });
+    if (!response.ok) return undefined;
+    const rows = (await response.json()) as SupabaseMovementRow[];
+    return rows.map((row) => ({
+      id: row.id,
+      kind: row.kind,
+      referenceId: row.reference_id,
+      title: row.title,
+      summary: row.summary,
+      details: row.details,
+      createdAt: row.created_at,
+      expiresAt: row.expires_at,
+    }));
+  } catch {
+    return undefined;
+  }
+}
+
+export async function loadDemoBookingRow(
+  authentication: AuthenticatedUser,
+  bookingId: string,
+): Promise<SupabaseDemoBookingRow | null | undefined> {
+  const config = getSupabaseRestConfig();
+  if (!config) return undefined;
+  try {
+    const url = new URL(`${config.baseUrl}/demo_bookings`);
+    url.searchParams.set(
+      "select",
+      "booking_id,user_id,space_id,starts_at,ends_at,quote,status,created_at,completed_at",
+    );
+    url.searchParams.set("booking_id", `eq.${bookingId}`);
+    url.searchParams.set("user_id", `eq.${authentication.user.id}`);
+    url.searchParams.set("limit", "1");
+    const response = await fetch(url, {
+      headers: {
+        apikey: config.publishableKey,
+        authorization: `Bearer ${authentication.accessToken}`,
+      },
+    });
+    if (!response.ok) return undefined;
+    const rows = (await response.json()) as SupabaseDemoBookingRow[];
+    return rows[0] ?? null;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function registerDemoBooking(
+  authentication: AuthenticatedUser,
+  stay: DemoStay,
+): Promise<boolean> {
+  const config = getSupabaseRestConfig();
+  if (!config) return false;
+  try {
+    const response = await fetch(
+      `${config.baseUrl}/rpc/register_demo_booking`,
+      {
+        method: "POST",
+        headers: {
+          apikey: config.publishableKey,
+          authorization: `Bearer ${authentication.accessToken}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          p_booking_id: stay.bookingId,
+          p_space_id: stay.spaceId,
+          p_starts_at: stay.quote.startsAt,
+          p_ends_at: stay.quote.endsAt,
+          p_quote: stay.quote,
+        }),
+      },
+    );
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function loadCurrentDemoBooking(
+  authentication: AuthenticatedUser,
+): Promise<SupabaseDemoBookingRow | null | undefined> {
+  const config = getSupabaseRestConfig();
+  if (!config) return undefined;
+  try {
+    const now = new Date().toISOString();
+    const url = new URL(`${config.baseUrl}/demo_bookings`);
+    url.searchParams.set(
+      "select",
+      "booking_id,user_id,space_id,starts_at,ends_at,quote,status,created_at,completed_at",
+    );
+    url.searchParams.set("user_id", `eq.${authentication.user.id}`);
+    url.searchParams.set("status", "eq.confirmed");
+    url.searchParams.set("starts_at", `lte.${now}`);
+    url.searchParams.set("ends_at", `gt.${now}`);
+    url.searchParams.set("order", "starts_at.desc");
+    url.searchParams.set("limit", "1");
+    const response = await fetch(url, {
+      headers: {
+        apikey: config.publishableKey,
+        authorization: `Bearer ${authentication.accessToken}`,
+      },
+    });
+    if (!response.ok) return undefined;
+    const rows = (await response.json()) as SupabaseDemoBookingRow[];
+    return rows[0] ?? null;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function updateDemoBookingExtension(
+  authentication: AuthenticatedUser,
+  bookingId: string,
+  previousEndsAt: string,
+  extensionQuote: QuoteResponse,
+): Promise<boolean> {
+  const config = getSupabaseRestConfig();
+  if (!config) return false;
+  try {
+    const response = await fetch(`${config.baseUrl}/rpc/extend_demo_booking`, {
+      method: "POST",
+      headers: {
+        apikey: config.publishableKey,
+        authorization: `Bearer ${authentication.accessToken}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        p_booking_id: bookingId,
+        p_expected_ends_at: previousEndsAt,
+        p_new_ends_at: extensionQuote.endsAt,
+        p_extension_quote: extensionQuote,
+      }),
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function completeStoredDemoBooking(
+  authentication: AuthenticatedUser,
+  bookingId: string,
+): Promise<boolean> {
+  const config = getSupabaseRestConfig();
+  if (!config) return false;
+  try {
+    const response = await fetch(
+      `${config.baseUrl}/rpc/complete_demo_booking`,
+      {
+        method: "POST",
+        headers: {
+          apikey: config.publishableKey,
+          authorization: `Bearer ${authentication.accessToken}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ p_booking_id: bookingId }),
+      },
+    );
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+export function decodeGooglePolyline(encoded: string): Array<{
+  latitude: number;
+  longitude: number;
+}> {
+  const coordinates: Array<{ latitude: number; longitude: number }> = [];
+  let index = 0;
+  let latitude = 0;
+  let longitude = 0;
+
+  while (index < encoded.length) {
+    let result = 0;
+    let shift = 0;
+    let byte: number;
+    do {
+      byte = encoded.charCodeAt(index++) - 63;
+      result |= (byte & 0x1f) << shift;
+      shift += 5;
+    } while (byte >= 0x20 && index < encoded.length);
+    latitude += result & 1 ? ~(result >> 1) : result >> 1;
+
+    result = 0;
+    shift = 0;
+    do {
+      byte = encoded.charCodeAt(index++) - 63;
+      result |= (byte & 0x1f) << shift;
+      shift += 5;
+    } while (byte >= 0x20 && index < encoded.length);
+    longitude += result & 1 ? ~(result >> 1) : result >> 1;
+
+    coordinates.push({
+      latitude: latitude / 1e5,
+      longitude: longitude / 1e5,
+    });
+  }
+
+  return coordinates;
+}
+
 export function buildApp() {
   const app = Fastify({ logger: false });
+  app.setErrorHandler((error, request, reply) => {
+    if (error instanceof RateLimitStorageUnavailable) {
+      return sendApiError(
+        reply,
+        request.id,
+        503,
+        "RATE_LIMIT_STORE_UNAVAILABLE",
+        "El servicio de protección de la API no está disponible temporalmente.",
+        true,
+      );
+    }
+    return reply.send(error);
+  });
+  app.addHook("onResponse", async (request, reply) =>
+    recordApiResponse(request, reply),
+  );
   const quotes = new Map<string, StoredQuote>();
   const holds = new Map<string, DemoHold>();
   const holdsByIdempotencyKey = new Map<string, string>();
   const stays = new Map<string, DemoStay>();
+  const extensionQuotes = new Map<string, StoredExtensionQuote>();
   const reviewsBySpace = new Map<string, StoredParkingReview[]>();
+  const parkingInsightCache = new Map<
+    string,
+    { expiresAt: number; response: MapsDestinationParkingInsightResponse }
+  >();
 
   const holdResponse = (hold: DemoHold): HoldResponse => ({
     holdId: hold.holdId,
@@ -225,673 +1042,47 @@ export function buildApp() {
     status: "ok",
   }));
 
-  app.get<{
-    Params: { spaceId: string };
-    Querystring: { startsAt?: string; endsAt?: string };
-  }>("/v1/parking-spaces/:spaceId/availability", async (request, reply) => {
-    const parking = getDemoParkingRule(request.params.spaceId);
-
-    if (!parking) {
-      return sendApiError(
-        reply,
-        request.id,
-        404,
-        "SPACE_NOT_FOUND",
-        "No encontramos esta opción de estacionamiento.",
-      );
-    }
-
-    if (!parking.bookable) {
-      return sendApiError(
-        reply,
-        request.id,
-        409,
-        "SPACE_NOT_BOOKABLE",
-        "Este estacionamiento es informativo y no admite reservas desde Izipark.",
-      );
-    }
-
-    const { startsAt, endsAt } = request.query;
-
-    if (
-      !startsAt ||
-      !endsAt ||
-      !/(?:Z|[+-]\d{2}:\d{2})$/i.test(startsAt) ||
-      !/(?:Z|[+-]\d{2}:\d{2})$/i.test(endsAt)
-    ) {
-      return sendApiError(
-        reply,
-        request.id,
-        400,
-        "INVALID_INTERVAL",
-        "La fecha y hora deben incluir su zona horaria.",
-      );
-    }
-
-    const start = new Date(startsAt);
-    const end = new Date(endsAt);
-    const durationMs = end.getTime() - start.getTime();
-
-    if (
-      !Number.isFinite(start.getTime()) ||
-      !Number.isFinite(end.getTime()) ||
-      start.getTime() <= Date.now() ||
-      durationMs < 30 * 60 * 1000 ||
-      durationMs > 7 * 24 * 60 * 60 * 1000 ||
-      !isWithinDemoAccessWindow(startsAt, endsAt)
-    ) {
-      return sendApiError(
-        reply,
-        request.id,
-        400,
-        "INVALID_INTERVAL",
-        "La entrada debe ser futura; la estadía debe durar entre 30 minutos y 7 días, con entrada y salida de 06:00 a 22:00 hora de Rosario.",
-      );
-    }
-
-    // The demo has no owner-confirmed capacity/calendar. Never imply availability.
-    const result: AvailabilityResponse = {
-      spaceId: request.params.spaceId,
-      availability: "unverified",
-      checkedAt: new Date().toISOString(),
-      scheduleTimeZone: demoPricingConfig.timeZone,
-      ruleVersion: demoPricingConfig.ruleVersion,
-    };
-
-    return reply.code(200).send(result);
+  registerMapsRoutes(app, {
+    parkingInsightCache,
+    loadCopilotCatalogForAnswer,
+    distanceBetweenCoordinates,
+    decodeGooglePolyline,
   });
-
-  app.post<{ Body: QuoteRequest }>(
-    "/v1/quotes",
-    {
-      schema: {
-        body: {
-          type: "object",
-          required: ["spaceId", "startsAt", "endsAt", "vehicle"],
-          additionalProperties: false,
-          properties: {
-            spaceId: { type: "string", minLength: 1 },
-            startsAt: { type: "string", minLength: 1 },
-            endsAt: { type: "string", minLength: 1 },
-            vehicle: {
-              oneOf: [
-                {
-                  type: "object",
-                  required: ["kind", "vehicleId"],
-                  additionalProperties: false,
-                  properties: {
-                    kind: { const: "saved" },
-                    vehicleId: { type: "string", minLength: 1 },
-                  },
-                },
-                {
-                  type: "object",
-                  required: ["kind", "model", "plate"],
-                  additionalProperties: false,
-                  properties: {
-                    kind: { const: "third_party" },
-                    model: { type: "string", minLength: 1, maxLength: 80 },
-                    plate: { type: "string", minLength: 1, maxLength: 32 },
-                  },
-                },
-              ],
-            },
-          },
-        },
-      },
-    },
-    async (request, reply) => {
-      const authentication = await authenticateSupabase(
-        request.headers.authorization,
-      );
-
-      if (!authentication.ok) {
-        return sendApiError(
-          reply,
-          request.id,
-          authentication.statusCode,
-          authentication.code,
-          authentication.message,
-          authentication.statusCode === 503,
-        );
-      }
-
-      if (request.body.vehicle.kind === "saved") {
-        const plate = await getOwnedSavedVehiclePlate(
-          request.body.vehicle.vehicleId,
-          authentication.value.accessToken,
-        );
-
-        if (plate === undefined) {
-          return sendApiError(
-            reply,
-            request.id,
-            503,
-            "AVAILABILITY_UNVERIFIED",
-            "No pudimos validar el vehículo. Volvé a intentarlo.",
-            true,
-          );
-        }
-
-        if (plate === null) {
-          return sendApiError(
-            reply,
-            request.id,
-            422,
-            "INVALID_VEHICLE",
-            "El vehículo no pertenece a tu cuenta o ya no está disponible.",
-          );
-        }
-      }
-
-      const result = createDemoQuote(request.body);
-
-      if (!result.ok) {
-        return sendApiError(
-          reply,
-          request.id,
-          result.error.statusCode,
-          result.error.code,
-          result.error.message,
-        );
-      }
-
-      quotes.set(result.quote.quoteId, {
-        userId: authentication.value.user.id,
-        quote: result.quote,
-      });
-      return reply.code(200).send(result.quote);
-    },
-  );
-
-  app.post<{ Body: CreateHoldRequest }>(
-    "/v1/holds",
-    {
-      schema: {
-        body: {
-          type: "object",
-          required: ["quoteId", "vehicle", "acceptedQuoteVersion"],
-          additionalProperties: false,
-          properties: {
-            quoteId: { type: "string", minLength: 1 },
-            acceptedQuoteVersion: { type: "string", minLength: 1 },
-            vehicle: {
-              oneOf: [
-                {
-                  type: "object",
-                  required: ["kind", "vehicleId"],
-                  additionalProperties: false,
-                  properties: {
-                    kind: { const: "saved" },
-                    vehicleId: { type: "string", minLength: 1 },
-                  },
-                },
-                {
-                  type: "object",
-                  required: ["kind", "model", "plate"],
-                  additionalProperties: false,
-                  properties: {
-                    kind: { const: "third_party" },
-                    model: { type: "string", minLength: 1, maxLength: 80 },
-                    plate: { type: "string", minLength: 1, maxLength: 32 },
-                  },
-                },
-              ],
-            },
-          },
-        },
-      },
-    },
-    async (request, reply) => {
-      const authentication = await authenticateSupabase(
-        request.headers.authorization,
-      );
-      if (!authentication.ok) {
-        return sendApiError(
-          reply,
-          request.id,
-          authentication.statusCode,
-          authentication.code,
-          authentication.message,
-          authentication.statusCode === 503,
-        );
-      }
-
-      const idempotencyHeader = request.headers["idempotency-key"];
-      const idempotencyKey =
-        typeof idempotencyHeader === "string"
-          ? idempotencyHeader.trim()
-          : undefined;
-      if (!idempotencyKey || idempotencyKey.length > 128) {
-        return sendApiError(
-          reply,
-          request.id,
-          400,
-          "IDEMPOTENCY_KEY_REQUIRED",
-          "No pudimos iniciar el bloqueo. Volvé a intentarlo desde el resumen.",
-        );
-      }
-
-      const compositeKey = `${authentication.value.user.id}:${idempotencyKey}`;
-      const existingHoldId = holdsByIdempotencyKey.get(compositeKey);
-      if (existingHoldId) {
-        const existingHold = holds.get(existingHoldId);
-        if (
-          existingHold &&
-          existingHold.userId === authentication.value.user.id &&
-          existingHold.quote.quoteId === request.body.quoteId
-        ) {
-          return reply.code(200).send(holdResponse(existingHold));
-        }
-        return sendApiError(
-          reply,
-          request.id,
-          409,
-          "QUOTE_CHANGED",
-          "Este intento ya se usó con otra cotización. Volvé a revisar el resumen.",
-        );
-      }
-
-      const storedQuote = quotes.get(request.body.quoteId);
-      if (!storedQuote || storedQuote.userId !== authentication.value.user.id) {
-        return sendApiError(
-          reply,
-          request.id,
-          404,
-          "QUOTE_NOT_FOUND",
-          "No encontramos esta cotización. Volvé a cotizar antes de continuar.",
-        );
-      }
-
-      const quote = storedQuote.quote;
-      const parking = getDemoParkingRule(quote.spaceId);
-      if (!parking || !parking.bookable) {
-        return sendApiError(
-          reply,
-          request.id,
-          409,
-          "SPACE_NOT_BOOKABLE",
-          "Esta opción no admite reservas desde Izipark.",
-        );
-      }
-      if (
-        request.body.acceptedQuoteVersion !== quote.ruleVersion ||
-        JSON.stringify(request.body.vehicle) !== JSON.stringify(quote.vehicle)
-      ) {
-        return sendApiError(
-          reply,
-          request.id,
-          409,
-          "QUOTE_CHANGED",
-          "La cotización o el vehículo cambiaron. Revisá el resumen y cotizá otra vez.",
-        );
-      }
-
-      let plate: string;
-      if (quote.vehicle.kind === "saved") {
-        const savedPlate = await getOwnedSavedVehiclePlate(
-          quote.vehicle.vehicleId,
-          authentication.value.accessToken,
-        );
-        if (savedPlate === undefined) {
-          return sendApiError(
-            reply,
-            request.id,
-            503,
-            "AVAILABILITY_UNVERIFIED",
-            "No pudimos volver a validar el vehículo. Volvé a intentarlo.",
-            true,
-          );
-        }
-        if (savedPlate === null) {
-          return sendApiError(
-            reply,
-            request.id,
-            422,
-            "INVALID_VEHICLE",
-            "El vehículo ya no pertenece a tu cuenta o no está disponible.",
-          );
-        }
-        plate = savedPlate.toUpperCase().replace(/[\s-]/g, "");
-      } else {
-        plate = quote.vehicle.plate.toUpperCase().replace(/[\s-]/g, "");
-      }
-
-      const start = new Date(quote.startsAt).getTime();
-      const end = new Date(quote.endsAt).getTime();
-      const now = Date.now();
-      const conflictingHold = [...holds.values()].find((candidate) => {
-        const candidateStart = new Date(candidate.quote.startsAt).getTime();
-        const candidateEnd = new Date(candidate.quote.endsAt).getTime();
-        const active =
-          candidate.status === "held" &&
-          now < new Date(candidate.expiresAt).getTime();
-        const sameSpace = candidate.quote.spaceId === quote.spaceId;
-        const samePlate = candidate.plate === plate;
-        const overlaps = start < candidateEnd && candidateStart < end;
-        return active && overlaps && (sameSpace || samePlate);
-      });
-
-      if (conflictingHold) {
-        const samePlate = conflictingHold.plate === plate;
-        return sendApiError(
-          reply,
-          request.id,
-          409,
-          samePlate ? "PLATE_CONFLICT" : "SPACE_UNAVAILABLE",
-          samePlate
-            ? "Esta patente ya tiene otro bloqueo de demostración para un horario que se cruza."
-            : "Ya existe un bloqueo de demostración para esta cochera y horario.",
-        );
-      }
-
-      const createdAt = new Date(now).toISOString();
-      const hold: DemoHold = {
-        holdId: randomUUID(),
-        userId: authentication.value.user.id,
-        quote,
-        plate,
-        idempotencyKey: compositeKey,
-        createdAt,
-        expiresAt: new Date(now + DEMO_HOLD_DURATION_MS).toISOString(),
-        status: "held",
-      };
-      holds.set(hold.holdId, hold);
-      holdsByIdempotencyKey.set(compositeKey, hold.holdId);
-
-      return reply.code(201).send(holdResponse(hold));
-    },
-  );
-
-  app.get<{ Params: { holdId: string } }>(
-    "/v1/holds/:holdId",
-    async (request, reply) => {
-      const authentication = await authenticateSupabase(
-        request.headers.authorization,
-      );
-      if (!authentication.ok) {
-        return sendApiError(
-          reply,
-          request.id,
-          authentication.statusCode,
-          authentication.code,
-          authentication.message,
-          authentication.statusCode === 503,
-        );
-      }
-
-      const hold = holds.get(request.params.holdId);
-      if (!hold || hold.userId !== authentication.value.user.id) {
-        return sendApiError(
-          reply,
-          request.id,
-          404,
-          "HOLD_NOT_FOUND",
-          "No encontramos este bloqueo de demostración.",
-        );
-      }
-      return reply.send(holdResponse(hold));
-    },
-  );
-
-  app.delete<{ Params: { holdId: string } }>(
-    "/v1/holds/:holdId",
-    async (request, reply) => {
-      const authentication = await authenticateSupabase(
-        request.headers.authorization,
-      );
-      if (!authentication.ok) {
-        return sendApiError(
-          reply,
-          request.id,
-          authentication.statusCode,
-          authentication.code,
-          authentication.message,
-          authentication.statusCode === 503,
-        );
-      }
-
-      const hold = holds.get(request.params.holdId);
-      if (!hold || hold.userId !== authentication.value.user.id) {
-        return sendApiError(
-          reply,
-          request.id,
-          404,
-          "HOLD_NOT_FOUND",
-          "No encontramos este bloqueo de demostración.",
-        );
-      }
-      if (
-        hold.status === "held" &&
-        Date.now() < new Date(hold.expiresAt).getTime()
-      ) {
-        hold.status = "cancelled";
-      }
-      return reply.send(holdResponse(hold));
-    },
-  );
-
-  app.post<{
-    Params: { holdId: string };
-    Body: DemoPaymentRequest;
-  }>(
-    "/v1/holds/:holdId/demo-payment",
-    {
-      schema: {
-        body: {
-          type: "object",
-          required: ["paymentMethodId"],
-          additionalProperties: false,
-          properties: { paymentMethodId: { type: "string", minLength: 1 } },
-        },
-      },
-    },
-    async (request, reply) => {
-      const authentication = await authenticateSupabase(
-        request.headers.authorization,
-      );
-      if (!authentication.ok) {
-        return sendApiError(
-          reply,
-          request.id,
-          authentication.statusCode,
-          authentication.code,
-          authentication.message,
-          authentication.statusCode === 503,
-        );
-      }
-
-      const hold = holds.get(request.params.holdId);
-      if (!hold || hold.userId !== authentication.value.user.id) {
-        return sendApiError(
-          reply,
-          request.id,
-          404,
-          "HOLD_NOT_FOUND",
-          "No encontramos este bloqueo de demostración.",
-        );
-      }
-      if (hold.demoPayment) return reply.code(200).send(hold.demoPayment);
-      if (
-        hold.status !== "held" ||
-        Date.now() >= new Date(hold.expiresAt).getTime()
-      ) {
-        return sendApiError(
-          reply,
-          request.id,
-          409,
-          "HOLD_EXPIRED",
-          "El bloqueo ya venció o se canceló. Volvé a cotizar antes de intentar el pago.",
-        );
-      }
-
-      const amountMinor =
-        hold.quote.components.find((component) => component.kind === "charge")
-          ?.amountMinor ?? 0;
-      const bookingId = randomUUID();
-      const now = new Date().toISOString();
-      const demoPayment: DemoPaymentResponse = {
-        paymentId: randomUUID(),
-        bookingId,
-        holdId: hold.holdId,
-        paymentMethodId: request.body.paymentMethodId,
-        status: "simulated_approved",
-        simulated: true,
-        availability: "unverified",
-        paidAt: now,
-        amountMinor,
-        currency: "ARS",
-        quote: hold.quote,
-      };
-      stays.set(bookingId, {
-        bookingId,
-        userId: authentication.value.user.id,
-        spaceId: hold.quote.spaceId,
-        quote: hold.quote,
-        status: "confirmed",
-        createdAt: now,
-      });
-      hold.demoPayment = demoPayment;
-      hold.status = "simulated_paid";
-      return reply.code(201).send(demoPayment);
-    },
-  );
-
-  app.post<{ Params: { bookingId: string } }>(
-    "/v1/demo-bookings/:bookingId/complete",
-    async (request, reply): Promise<CompleteDemoStayResponse | unknown> => {
-      const authentication = await authenticateSupabase(
-        request.headers.authorization,
-      );
-      if (!authentication.ok) {
-        return sendApiError(
-          reply,
-          request.id,
-          authentication.statusCode,
-          authentication.code,
-          authentication.message,
-          authentication.statusCode === 503,
-        );
-      }
-      const stay = stays.get(request.params.bookingId);
-      if (!stay || stay.userId !== authentication.value.user.id) {
-        return sendApiError(
-          reply,
-          request.id,
-          404,
-          "DEMO_BOOKING_NOT_FOUND",
-          "No encontramos esta estadía de demostración.",
-        );
-      }
-      stay.status = "completed";
-      stay.completedAt ??= new Date().toISOString();
-      return reply.send({
-        bookingId: stay.bookingId,
-        status: "completed",
-        completedAt: stay.completedAt,
-        simulated: true,
-      } satisfies CompleteDemoStayResponse);
-    },
-  );
-
-  app.post<{
-    Params: { bookingId: string };
-    Body: CreateParkingReviewRequest;
-  }>(
-    "/v1/demo-bookings/:bookingId/review",
-    {
-      schema: {
-        body: {
-          type: "object",
-          required: ["stars"],
-          additionalProperties: false,
-          properties: {
-            stars: { type: "integer", minimum: 1, maximum: 5 },
-            comment: { type: "string", maxLength: 500 },
-          },
-        },
-      },
-    },
-    async (request, reply) => {
-      const authentication = await authenticateSupabase(
-        request.headers.authorization,
-      );
-      if (!authentication.ok) {
-        return sendApiError(
-          reply,
-          request.id,
-          authentication.statusCode,
-          authentication.code,
-          authentication.message,
-          authentication.statusCode === 503,
-        );
-      }
-      const stay = stays.get(request.params.bookingId);
-      if (!stay || stay.userId !== authentication.value.user.id) {
-        return sendApiError(
-          reply,
-          request.id,
-          404,
-          "DEMO_BOOKING_NOT_FOUND",
-          "No encontramos esta estadía de demostración.",
-        );
-      }
-      if (stay.status !== "completed") {
-        return sendApiError(
-          reply,
-          request.id,
-          409,
-          "STAY_NOT_COMPLETED",
-          "Podés valorar el estacionamiento después de completar la estadía.",
-        );
-      }
-      const existing = reviewsBySpace.get(stay.spaceId) ?? [];
-      if (existing.some(({ review }) => review.bookingId === stay.bookingId)) {
-        return sendApiError(
-          reply,
-          request.id,
-          409,
-          "REVIEW_ALREADY_SUBMITTED",
-          "Esta estadía ya tiene una opinión.",
-        );
-      }
-      const review: ParkingReviewItem = {
-        reviewId: randomUUID(),
-        bookingId: stay.bookingId,
-        stars: request.body.stars,
-        comment: request.body.comment?.trim() ?? "",
-        createdAt: new Date().toISOString(),
-        verifiedStay: true,
-      };
-      reviewsBySpace.set(stay.spaceId, [
-        ...existing,
-        { userId: stay.userId, review },
-      ]);
-      return reply.code(201).send(review);
-    },
-  );
-
-  app.get<{ Params: { spaceId: string } }>(
-    "/v1/parking-spaces/:spaceId/ratings",
-    async (request): Promise<ParkingRatingSummaryResponse> => {
-      const reviews = (reviewsBySpace.get(request.params.spaceId) ?? [])
-        .map(({ review }) => review)
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-      const count = reviews.length;
-      const average = count
-        ? Math.round(
-            (reviews.reduce((sum, review) => sum + review.stars, 0) / count) *
-              10,
-          ) / 10
-        : null;
-      return {
-        spaceId: request.params.spaceId,
-        average,
-        count,
-        reviews: reviews.slice(0, 20),
-      };
-    },
-  );
-
+  registerCopilotRoutes(app, {
+    authenticateSupabase,
+    getCopilotSafeMessages,
+    loadCopilotCatalogForAnswer,
+    redactSensitiveText,
+  });
+  registerBookingRoutes(app, {
+    quotes,
+    holds,
+    holdsByIdempotencyKey,
+    stays,
+    extensionQuotes,
+    reviewsBySpace,
+    demoHoldDurationMs: DEMO_HOLD_DURATION_MS,
+    holdResponse,
+    authenticateSupabase,
+    completeStoredDemoBooking,
+    getOwnedSavedVehiclePlate,
+    loadCurrentDemoBooking,
+    loadDemoBookingRow,
+    registerDemoBooking,
+    saveVisitMovement,
+    updateDemoBookingExtension,
+  });
+  registerAccountRoutes(app, {
+    authenticateSupabase,
+    loadAccountMovements,
+    loadLatestParkedLocation,
+    saveCopilotConversation,
+    saveParkedLocationMovement,
+    validateParkedLocationSource,
+  });
+  registerCatalogRoutes(app, {
+    redactSensitiveText,
+    reviewsBySpace,
+  });
   return app;
 }

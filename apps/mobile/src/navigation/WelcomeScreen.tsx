@@ -27,165 +27,71 @@ export function WelcomeScreen({ navigation }: RootStackScreenProps<"Welcome">) {
             Rosario, Santa Fe
           </AppText>
         </View>
-        <View style={styles.modePill}>
-          <View style={styles.modeDot} />
-          <AppText color="primary" variant="caption">
-            EXPLORACIÓN
-          </AppText>
-        </View>
       </View>
 
       <Surface elevated style={styles.hero}>
         <ParkingIllustration />
         <View style={styles.heroCopy}>
-          <AppText color="onPrimary" variant="caption" style={styles.eyebrow}>
-            TU PRÓXIMO LUGAR, MÁS CERCA
-          </AppText>
-          <AppText color="onPrimary" variant="display" style={styles.title}>
+          <AppText color="default" variant="display" style={styles.title}>
             Encontrá dónde estacionar.
           </AppText>
-          <AppText color="onPrimaryMuted" style={styles.description}>
-            Explorá opciones cerca de tu destino y compará cada alternativa con
-            claridad.
+          <AppText color="muted" style={styles.description}>
+            Tu lugar, más cerca.
           </AppText>
         </View>
       </Surface>
 
-      {configured || emailConfigured ? (
-        <Surface elevated style={styles.customerCard}>
-          <AppText
-            color="onPrimary"
-            variant="caption"
-            style={styles.customerEyebrow}
-          >
-            ESPACIO DE CLIENTE
-          </AppText>
-          <AppText
-            color="onPrimary"
-            variant="title"
-            style={styles.customerTitle}
-          >
-            Tu próximo estacionamiento empieza acá.
-          </AppText>
-          <AppText color="onPrimaryMuted" variant="caption">
-            {loading
-              ? "Estamos recuperando tu sesión…"
-              : "Iniciá sesión para continuar como cliente. También podés crear tu cuenta."}
-          </AppText>
-          {!loading ? (
-            <>
-              {emailConfigured ? (
-                <Action
-                  label="Iniciar sesión como cliente"
-                  onPress={() =>
-                    navigation.navigate("CustomerAccess", { mode: "sign-in" })
-                  }
-                  variant="secondary"
-                  style={styles.customerMainAction}
-                />
-              ) : configured ? (
-                <Action
-                  label="Iniciar sesión como cliente"
-                  onPress={() =>
-                    navigation.navigate("CustomerAccess", { mode: "sign-in" })
-                  }
-                  variant="secondary"
-                  style={styles.customerMainAction}
-                />
-              ) : null}
-              {emailConfigured && configured ? (
-                <Action
-                  label="Elegir otro método de acceso"
-                  onPress={() =>
-                    navigation.navigate("CustomerAccess", { mode: "sign-in" })
-                  }
-                  variant="secondary"
-                  style={styles.customerAltAction}
-                />
-              ) : null}
+      <Surface elevated style={styles.customerCard}>
+        <AppText color="primary" variant="caption" style={styles.customerEyebrow}>
+          TU CUENTA IZIPARK
+        </AppText>
+        <AppText variant="title" style={styles.customerTitle}>
+          {loading ? "Preparando tu cuenta…" : "Estacioná con más tranquilidad."}
+        </AppText>
+        <AppText color="muted" variant="caption">
+          Ingresá o creá una cuenta para buscar, guardar y reservar.
+        </AppText>
+        {!loading ? (
+          <>
+            {(configured || emailConfigured) ? (
               <Action
-                label="Crear cuenta de cliente"
-                onPress={() =>
-                  navigation.navigate("CustomerAccess", { mode: "sign-up" })
-                }
-                variant="secondary"
-                style={styles.customerAltAction}
+                label="Iniciar sesión"
+                onPress={() => navigation.navigate("CustomerAccess", { mode: "sign-in" })}
+                variant="primary"
+                style={styles.customerMainAction}
               />
-            </>
-          ) : null}
-        </Surface>
-      ) : (
-        <Surface elevated style={styles.customerCard}>
-          <AppText
-            color="onPrimary"
-            variant="caption"
-            style={styles.customerEyebrow}
-          >
-            ESPACIO DE CLIENTE
-          </AppText>
-          <AppText
-            color="onPrimary"
-            variant="title"
-            style={styles.customerTitle}
-          >
-            Tu próximo estacionamiento empieza acá.
-          </AppText>
-          <AppText color="onPrimaryMuted" variant="caption">
-            Primero hay que vincular el proyecto Supabase y cargar un teléfono
-            de prueba. La app todavía no pide datos personales ni envía SMS.
-          </AppText>
-          <Action
-            label="Crear cuenta de cliente"
-            onPress={() =>
-              navigation.navigate("CustomerAccess", { mode: "sign-up" })
-            }
-            variant="secondary"
-            style={styles.customerMainAction}
-          />
-        </Surface>
-      )}
+            ) : null}
+            <Action
+              label="Crear cuenta"
+              onPress={() => navigation.navigate("CustomerAccess", { mode: "sign-up" })}
+              variant="secondary"
+              style={styles.customerAltAction}
+            />
+          </>
+        ) : null}
+      </Surface>
 
       <Surface style={styles.hostCard}>
-        <AppText color="onPrimary" variant="caption" style={styles.eyebrow}>
-          ¿TENÉS UNA COCHERA?
-        </AppText>
-        <AppText color="onPrimary" variant="title">
-          Publicala en Izipark
-        </AppText>
-        <AppText color="onPrimaryMuted" variant="caption">
-          Entrá como anfitrión para cargar tu garage y enviarlo a revisión.
-        </AppText>
+        <View style={styles.hostIcon}>
+          <AppIcon name="garage" color={colors.onPrimary} size={20} />
+        </View>
+        <View style={styles.hostCopy}>
+          <AppText variant="label">¿Tenés una cochera?</AppText>
+          <AppText color="muted" variant="caption">
+            Publicala desde tu cuenta y seguí su revisión.
+          </AppText>
+        </View>
         <Action
-          label="Entrar o crear cuenta de anfitrión"
-          onPress={() => navigation.navigate("HostHome")}
+          label="Publicar mi cochera"
+          onPress={() => navigation.navigate("CustomerAccess", { mode: "sign-up", afterAuthRoute: "HostSetup" })}
           variant="secondary"
           style={styles.hostAction}
         />
       </Surface>
 
-      {emailConfigured ? (
-        <Surface style={styles.adminCard}>
-          <AppText variant="label">Administración · demo</AppText>
-          <AppText color="muted" variant="caption">
-            Acceso a revisión interna de publicaciones y catálogo para recorrer
-            el prototipo.
-          </AppText>
-          <Action
-            label="Entrar a administración de prueba"
-            variant="secondary"
-            onPress={() =>
-              navigation.navigate("EmailAuth", {
-                mode: "sign-in",
-                afterAuthRoute: "HostReview",
-              })
-            }
-          />
-        </Surface>
-      ) : null}
-
       <View style={styles.footer}>
         <AppText color="muted" variant="caption" style={styles.footerText}>
-          BUSCÁ · COMPARÁ · ELEGÍ TU DESTINO
+          UNA CUENTA · MUCHAS FORMAS DE ESTACIONAR
         </AppText>
       </View>
     </Screen>
@@ -222,8 +128,7 @@ export function ParkingIllustration() {
 const styles = StyleSheet.create({
   content: {
     flexGrow: 1,
-    justifyContent: "center",
-    gap: spacing.xl,
+    gap: spacing.lg,
     paddingTop: spacing.xl,
     paddingBottom: spacing.xxxl,
   },
@@ -238,38 +143,22 @@ const styles = StyleSheet.create({
   brandName: {
     letterSpacing: 1.5,
   },
-  modePill: {
-    minHeight: 34,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.xs,
-    marginLeft: "auto",
-    paddingHorizontal: spacing.md,
-    borderRadius: radii.full,
-    backgroundColor: colors.primaryMuted,
-  },
-  modeDot: {
-    width: 7,
-    height: 7,
-    borderRadius: radii.full,
-    backgroundColor: colors.primary,
-  },
   hero: {
     overflow: "hidden",
-    gap: spacing.lg,
+    gap: spacing.md,
     padding: spacing.lg,
-    borderColor: colors.primaryPressed,
+    borderColor: colors.resultCardBorder,
     borderRadius: 28,
-    backgroundColor: colors.primaryPressed,
+    backgroundColor: colors.surface,
   },
   illustration: {
     position: "relative",
-    height: 118,
+    height: 96,
     overflow: "hidden",
     borderWidth: 1,
-    borderColor: "#3C795B",
+    borderColor: colors.primary,
     borderRadius: radii.lg,
-    backgroundColor: "#175B3C",
+    backgroundColor: colors.primaryPressed,
   },
   roadVertical: {
     position: "absolute",
@@ -279,8 +168,8 @@ const styles = StyleSheet.create({
     height: 220,
     borderLeftWidth: 1,
     borderRightWidth: 1,
-    borderColor: "#8AB49B",
-    backgroundColor: "#286C4C",
+    borderColor: "rgba(220,237,228,0.5)",
+    backgroundColor: colors.primary,
     transform: [{ rotate: "24deg" }],
   },
   roadHorizontal: {
@@ -291,8 +180,8 @@ const styles = StyleSheet.create({
     height: 34,
     borderTopWidth: 1,
     borderBottomWidth: 1,
-    borderColor: "#8AB49B",
-    backgroundColor: "#286C4C",
+    borderColor: "rgba(220,237,228,0.5)",
+    backgroundColor: colors.primary,
     transform: [{ rotate: "-12deg" }],
   },
   route: {
@@ -352,7 +241,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
-    borderColor: "#BFD4C5",
+    borderColor: colors.onPrimaryMuted,
     borderRadius: 10,
     backgroundColor: colors.primaryMuted,
     transform: [{ rotate: "-10deg" }],
@@ -396,60 +285,75 @@ const styles = StyleSheet.create({
     backgroundColor: colors.accentStrong,
   },
   heroCopy: {
-    gap: spacing.sm,
+    gap: spacing.xs,
   },
   eyebrow: {
     fontWeight: "700",
     letterSpacing: 1,
   },
   title: {
-    fontSize: 28,
-    lineHeight: 34,
+    fontSize: 25,
+    lineHeight: 30,
     letterSpacing: -0.6,
   },
   description: {
     maxWidth: 300,
   },
   hostCard: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
     gap: spacing.md,
     padding: spacing.lg,
-    borderColor: colors.primaryPressed,
-    backgroundColor: colors.primaryPressed,
+    borderColor: colors.resultCardBorder,
+    backgroundColor: colors.surface,
   },
   hostAction: {
-    borderColor: colors.onPrimary,
-    backgroundColor: colors.onPrimary,
+    flexBasis: "100%",
+    minHeight: 46,
+    borderColor: colors.primary,
+    backgroundColor: colors.primaryMuted,
+  },
+  hostIcon: {
+    width: 42,
+    height: 42,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 14,
+    backgroundColor: colors.primary,
+  },
+  hostCopy: {
+    flex: 1,
+    minWidth: 160,
+    gap: spacing.xs,
   },
   customerCard: {
     gap: spacing.md,
-    padding: spacing.xl,
-    borderColor: colors.primaryPressed,
-    borderRadius: 28,
-    backgroundColor: colors.primaryPressed,
-    elevation: 5,
+    padding: spacing.lg,
+    borderColor: colors.resultCardBorder,
+    borderRadius: 24,
+    backgroundColor: colors.surface,
+    elevation: 2,
   },
   customerEyebrow: {
     fontWeight: "800",
     letterSpacing: 1.15,
+    color: colors.primary,
   },
   customerTitle: {
-    fontSize: 26,
-    lineHeight: 32,
+    fontSize: 22,
+    lineHeight: 27,
   },
   customerMainAction: {
-    minHeight: 62,
+    minHeight: 54,
     borderWidth: 0,
     borderRadius: radii.full,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.primary,
     elevation: 3,
   },
   customerAltAction: {
-    borderColor: "#9CC9AC",
-    backgroundColor: "#DCEDE4",
-  },
-  adminCard: {
-    gap: spacing.md,
-    backgroundColor: colors.primaryMuted,
+    borderColor: colors.border,
+    backgroundColor: colors.secondarySurface,
   },
   footer: {
     alignItems: "center",

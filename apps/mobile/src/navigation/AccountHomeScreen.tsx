@@ -1,24 +1,39 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useFocusEffect } from "@react-navigation/native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { Alert, Pressable, StyleSheet, View } from "react-native";
+import { Alert, Pressable, StyleSheet, Switch, View } from "react-native";
+import * as Speech from "expo-speech";
+import type { Voice } from "expo-speech";
 
 import { useAuth } from "../auth/AuthProvider";
 import type { AccountDeletionRequest, UserProfile } from "../auth/AuthProvider";
 import type { Vehicle, VehicleInput } from "../auth/AuthProvider";
 import {
   Action,
+  AnimatedPressable,
   AppIcon,
   AppText,
   BrandMark,
-  PaymentCardPreview,
+  Entrance,
   Screen,
   Surface,
   TextField,
 } from "../components";
 import { colors, radii, spacing } from "../theme";
+import { darkColors } from "../theme/tokens";
 import { useAppExperience } from "./AppExperience";
+import { AccountExperienceTabs } from "./AccountExperienceTabs";
+import {
+  COPILOT_SPEECH_VOICE_KEY,
+  COPILOT_VOICE_PREFERENCE_KEY,
+  COPILOT_SPEECH_VOLUME,
+  getAndroidSpanishVoices,
+  getDefaultAndroidSpanishVoice,
+  getSpanishVoiceLocaleLabel,
+} from "./speechPreferences";
+import type { DemoWallet } from "./demoWallet";
+import { getDemoWalletBalance, loadDemoWallet } from "./demoWallet";
 import type { RootStackScreenProps } from "./types";
-import { WhereToCard } from "./WhereToCard";
 
 const emptyProfile: UserProfile = {
   first_name: "",
@@ -28,7 +43,14 @@ const emptyProfile: UserProfile = {
   car_model: "",
 };
 
-const emptyVehicleForm: VehicleInput = { plate: "", make: "", model: "" };
+const emptyVehicleForm: VehicleInput = {
+  plate: "",
+  make: "",
+  model: "",
+  length_cm: null,
+  width_cm: null,
+  height_cm: null,
+};
 
 interface DemoPaymentMethod {
   id: string;
@@ -77,7 +99,16 @@ export function AccountHomeScreen({
     requestAccountDeletion,
     suspendAccountAccess,
   } = useAuth();
-  const { setProfileName, setDestinationChosen } = useAppExperience();
+  const {
+    hostAccountActive,
+    darkMode,
+    setDarkMode,
+    setHostAccountActive,
+    activeExperience,
+    setActiveExperience,
+    setProfileName,
+    setDestinationChosen,
+  } = useAppExperience();
   const phone = session?.user.phone ?? "";
   const email = session?.user.email ?? "";
   const emailVerified = Boolean(session?.user.email_confirmed_at);
@@ -103,9 +134,8 @@ export function AccountHomeScreen({
   const [showPaymentForm, setShowPaymentForm] = useState(false);
   const [paymentForm, setPaymentForm] =
     useState<DemoPaymentForm>(emptyDemoPaymentForm);
-  const [paymentCardSide, setPaymentCardSide] = useState<"front" | "back">(
-    "front",
-  );
+  const [preferencesExpanded, setPreferencesExpanded] = useState(false);
+  const [profileGroupExpanded, setProfileGroupExpanded] = useState(false);
   const [paymentBusy, setPaymentBusy] = useState(false);
   const [paymentError, setPaymentError] = useState("");
   const [paymentMessage, setPaymentMessage] = useState("");
@@ -123,8 +153,21 @@ export function AccountHomeScreen({
   const [emailError, setEmailError] = useState("");
   const [accountDeletionRequest, setAccountDeletionRequest] =
     useState<AccountDeletionRequest | null>(null);
+  const [wallet, setWallet] = useState<DemoWallet>({
+    movements: [],
+    cbuLastFour: null,
+  });
+  const [loadingWallet, setLoadingWallet] = useState(true);
   const [accountActionBusy, setAccountActionBusy] = useState(false);
   const [accountActionError, setAccountActionError] = useState("");
+  const [spanishVoices, setSpanishVoices] = useState<Voice[]>([]);
+  const [selectedSpeechVoiceId, setSelectedSpeechVoiceId] = useState("");
+  const [speechVoiceLoading, setSpeechVoiceLoading] = useState(true);
+  const [speechPreviewingVoiceId, setSpeechPreviewingVoiceId] = useState("");
+  const [speechPreferencesExpanded, setSpeechPreferencesExpanded] =
+    useState(false);
+  const [briefVoiceReplies, setBriefVoiceReplies] = useState(true);
+  const [speechVoiceError, setSpeechVoiceError] = useState("");
   const [expandedSections, setExpandedSections] = useState({
     access: false,
     profile: false,
@@ -144,6 +187,84 @@ export function AccountHomeScreen({
     pendingEmail.trim().toLowerCase() !== savedAccess.email ||
     emailPassword !== savedAccess.password ||
     emailPasswordConfirm !== savedAccess.passwordConfirm;
+  const selectedSpeechVoiceIndex = spanishVoices.findIndex(
+    (voice) => voice.identifier === selectedSpeechVoiceId,
+  );
+
+  useEffect(() => {
+    let active = true;
+    void Promise.all([
+      getAndroidSpanishVoices(),
+      AsyncStorage.getItem(COPILOT_SPEECH_VOICE_KEY),
+      AsyncStorage.getItem(COPILOT_VOICE_PREFERENCE_KEY),
+    ])
+      .then(([voices, savedVoiceId, savedBriefPreference]) => {
+        if (!active) return;
+        setSpanishVoices(voices);
+        const selectedVoice =
+          voices.find((voice) => voice.identifier === savedVoiceId) ??
+          getDefaultAndroidSpanishVoice(voices);
+        setSelectedSpeechVoiceId(selectedVoice?.identifier ?? "");
+        if (savedBriefPreference !== null) {
+          setBriefVoiceReplies(savedBriefPreference === "brief");
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setSpeechVoiceError(
+            "No pudimos cargar las voces de Android. Revisá el motor de texto a voz del dispositivo.",
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setSpeechVoiceLoading(false);
+      });
+    return () => {
+      active = false;
+      void Speech.stop();
+    };
+  }, []);
+
+  const chooseSpeechVoice = (voice: Voice) => {
+    setSelectedSpeechVoiceId(voice.identifier);
+    setSpeechVoiceError("");
+    void AsyncStorage.setItem(COPILOT_SPEECH_VOICE_KEY, voice.identifier).catch(
+      () => setSpeechVoiceError("No pudimos guardar esta voz en el dispositivo."),
+    );
+  };
+
+  const previewSpeechVoice = async (voice: Voice) => {
+    try {
+      await Speech.stop();
+      setSpeechPreviewingVoiceId(voice.identifier);
+      Speech.speak("Hola, soy el Copilot de Izipark. ¿A dónde querés ir?", {
+        language: voice.language || "es-AR",
+        voice: voice.identifier,
+        rate: 0.92,
+        pitch: 1,
+        volume: COPILOT_SPEECH_VOLUME,
+        onDone: () => setSpeechPreviewingVoiceId(""),
+        onStopped: () => setSpeechPreviewingVoiceId(""),
+        onError: () => {
+          setSpeechPreviewingVoiceId("");
+          setSpeechVoiceError("Android no pudo reproducir esta voz.");
+        },
+      });
+    } catch {
+      setSpeechPreviewingVoiceId("");
+      setSpeechVoiceError("Android no pudo reproducir esta voz.");
+    }
+  };
+
+  const toggleBriefVoiceReplies = (enabled: boolean) => {
+    setBriefVoiceReplies(enabled);
+    void AsyncStorage.setItem(
+      COPILOT_VOICE_PREFERENCE_KEY,
+      enabled ? "brief" : "full",
+    ).catch(() =>
+      setSpeechVoiceError("No pudimos guardar esta preferencia en el dispositivo."),
+    );
+  };
 
   useEffect(() => {
     let active = true;
@@ -162,6 +283,28 @@ export function AccountHomeScreen({
       active = false;
     };
   }, [loadAccountDeletionRequest]);
+
+  useFocusEffect(
+    useCallback(() => {
+      const userId = session?.user.id;
+      if (!userId) {
+        setLoadingWallet(false);
+        return;
+      }
+      let active = true;
+      void loadDemoWallet(userId)
+        .then((saved) => {
+          if (active) setWallet(saved);
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          if (active) setLoadingWallet(false);
+        });
+      return () => {
+        active = false;
+      };
+    }, [session?.user.id]),
+  );
 
   useEffect(() => {
     let active = true;
@@ -229,7 +372,7 @@ export function AccountHomeScreen({
       })
       .catch(() => {
         if (active) {
-          setPaymentError("No pudimos cargar tus tarjetas de demostración.");
+          setPaymentError("No pudimos cargar tus tarjetas.");
         }
       })
       .finally(() => {
@@ -246,6 +389,8 @@ export function AccountHomeScreen({
       await signOut();
       setProfileName("");
       setDestinationChosen(false);
+      setHostAccountActive(false);
+      setActiveExperience("client");
       navigation.reset({ index: 0, routes: [{ name: "Welcome" }] });
     } catch {
       Alert.alert(
@@ -366,6 +511,9 @@ export function AccountHomeScreen({
       plate: normalizePlate(vehicleForm.plate),
       make: vehicleForm.make.trim(),
       model: vehicleForm.model.trim(),
+      length_cm: vehicleForm.length_cm,
+      width_cm: vehicleForm.width_cm,
+      height_cm: vehicleForm.height_cm,
     };
     if (!/^[A-Z0-9]{5,12}$/.test(vehicle.plate)) {
       setVehicleError("Ingresá una patente de entre 5 y 12 letras o números.");
@@ -373,6 +521,18 @@ export function AccountHomeScreen({
     }
     if (!vehicle.make || !vehicle.model) {
       setVehicleError("Completá la marca y el modelo del vehículo.");
+      return;
+    }
+    if (
+      [vehicle.length_cm, vehicle.width_cm, vehicle.height_cm].some(
+        (value) =>
+          value !== null &&
+          (!Number.isInteger(value) || value < 100 || value > 1000),
+      )
+    ) {
+      setVehicleError(
+        "Las dimensiones deben estar entre 100 y 1.000 cm, o quedar vacías si no las conocés.",
+      );
       return;
     }
     if (
@@ -413,6 +573,9 @@ export function AccountHomeScreen({
       plate: vehicle.plate,
       make: vehicle.make,
       model: vehicle.model,
+      length_cm: vehicle.length_cm,
+      width_cm: vehicle.width_cm,
+      height_cm: vehicle.height_cm,
     });
     setVehicleMessage("");
     setVehicleError("");
@@ -533,14 +696,6 @@ export function AccountHomeScreen({
     }
   };
 
-  const showMercadoPagoComingSoon = () => {
-    Alert.alert(
-      "Mercado Pago · Próximamente",
-      "La conexión para guardar y usar medios de pago de Mercado Pago todavía no está disponible.",
-      [{ text: "Entendido" }],
-    );
-  };
-
   const persistPaymentMethods = async (nextMethods: DemoPaymentMethod[]) => {
     if (!paymentMethodsKey) {
       throw new Error("Necesitás iniciar sesión para guardar este medio.");
@@ -572,7 +727,7 @@ export function AccountHomeScreen({
       return;
     }
     if (cardNumber.length < 12 || cardNumber.length > 19) {
-      setPaymentError("Ingresá un número de prueba de entre 12 y 19 dígitos.");
+      setPaymentError("Revisá el número de tarjeta.");
       return;
     }
     if (
@@ -586,7 +741,7 @@ export function AccountHomeScreen({
     }
     if (securityCode.length < 3 || securityCode.length > 4) {
       setPaymentError(
-        "El código de seguridad de prueba debe tener 3 o 4 dígitos.",
+        "Revisá el código de seguridad.",
       );
       return;
     }
@@ -606,13 +761,10 @@ export function AccountHomeScreen({
     try {
       await persistPaymentMethods([...paymentMethods, method]);
       setPaymentForm(emptyDemoPaymentForm);
-      setPaymentCardSide("front");
       setShowPaymentForm(false);
-      setPaymentMessage(
-        "Guardamos los datos visibles de esta tarjeta ficticia en este dispositivo. El número y el código de seguridad se descartaron.",
-      );
+      setPaymentMessage("Tarjeta guardada.");
     } catch {
-      setPaymentError("No pudimos guardar la tarjeta de demostración.");
+      setPaymentError("No pudimos guardar la tarjeta.");
     } finally {
       setPaymentBusy(false);
     }
@@ -628,7 +780,7 @@ export function AccountHomeScreen({
           isDefault: method.id === methodId,
         })),
       );
-      setPaymentMessage("Actualizamos tu tarjeta predeterminada de prueba.");
+      setPaymentMessage("Actualizamos la tarjeta principal.");
     } catch {
       setPaymentError("No pudimos actualizar la tarjeta predeterminada.");
     }
@@ -636,7 +788,7 @@ export function AccountHomeScreen({
 
   const removeDemoPaymentMethod = (method: DemoPaymentMethod) => {
     Alert.alert(
-      "Eliminar tarjeta de prueba",
+      "Eliminar tarjeta",
       `¿Querés eliminar “${method.alias}”?`,
       [
         { text: "Cancelar", style: "cancel" },
@@ -652,9 +804,9 @@ export function AccountHomeScreen({
               remaining[0] = { ...firstRemaining, isDefault: true };
             }
             void persistPaymentMethods(remaining)
-              .then(() => setPaymentMessage("Eliminamos la tarjeta de prueba."))
+              .then(() => setPaymentMessage("Eliminamos la tarjeta."))
               .catch(() =>
-                setPaymentError("No pudimos eliminar la tarjeta de prueba."),
+                setPaymentError("No pudimos eliminar la tarjeta."),
               );
           },
         },
@@ -664,6 +816,36 @@ export function AccountHomeScreen({
 
   return (
     <Screen scrollable contentStyle={styles.content}>
+      <AnimatedPressable
+        accessibilityRole="button"
+        accessibilityLabel="Volver al menú"
+        onPress={() => navigation.goBack()}
+        style={({ pressed }) => [
+          styles.backToMenu,
+          darkMode && styles.backToMenuDark,
+          pressed && styles.pressed,
+        ]}
+      >
+        <AppIcon name="arrow-left" size={21} color={darkMode ? darkColors.accent : colors.primary} />
+        <AppText color="primary" variant="caption">
+          Volver
+        </AppText>
+      </AnimatedPressable>
+      {hostAccountActive ? (
+        <AccountExperienceTabs
+          active={activeExperience}
+          onChange={(experience) => {
+            setActiveExperience(experience);
+            if (experience === "host") navigation.navigate("HostAccount");
+          }}
+        />
+      ) : null}
+      <View style={styles.pageHeading}>
+        <AppText color="primary" variant="overline">
+          TU ESPACIO IZIPARK
+        </AppText>
+        <AppText variant="subtitle">Mi cuenta</AppText>
+      </View>
       <View style={styles.brandRow}>
         <BrandMark />
         <View style={styles.brandCopy}>
@@ -674,50 +856,286 @@ export function AccountHomeScreen({
             Rosario, Santa Fe
           </AppText>
         </View>
-        <View style={styles.modePill}>
-          <View style={styles.modeDot} />
-          <AppText color="primary" variant="caption">
-            MI CUENTA
-          </AppText>
-        </View>
       </View>
 
-      <WhereToCard />
-
-      <Surface style={styles.hostEntry}>
-        <View style={styles.accountCopy}>
-          <AppText variant="label">¿Tenés una cochera?</AppText>
-          <AppText color="muted" variant="caption">
-            Administrá tu garage desde el espacio de anfitrión.
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Ver saldo demo"
+        onPress={() => navigation.navigate("Wallet")}
+        style={({ pressed }) => [
+          styles.walletSummary,
+          darkMode && styles.walletSummaryDark,
+          pressed && styles.quickPressed,
+        ]}
+      >
+        <View style={[styles.walletIcon, darkMode && styles.walletIconDark]}>
+          <AppIcon name="payment-card" size={17} color={darkMode ? darkColors.accent : colors.primary} />
+        </View>
+        <View style={styles.walletSummaryTop}>
+          <AppText color="muted" variant="caption">SALDO · DEMO</AppText>
+          <AppText variant="label" numberOfLines={1}>
+            {loadingWallet ? "—" : formatArs(getDemoWalletBalance(wallet))}
           </AppText>
         </View>
-        <Action
-          label="Publicar mi cochera"
-          onPress={() => navigation.navigate("HostHome")}
-          variant="secondary"
+        <AppIcon name="arrow-right" size={15} color={darkMode ? darkColors.textMuted : colors.textMuted} />
+      </Pressable>
+
+      <View style={styles.quickRow}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => navigation.navigate("Movements")}
+          style={({ pressed }) => [
+            styles.quickCard,
+            darkMode && styles.quickCardDark,
+            pressed && styles.quickPressed,
+          ]}
+        >
+          <View style={[styles.quickIcon, darkMode && styles.quickIconDark]}>
+            <AppIcon name="list" size={19} color={colors.primary} />
+          </View>
+          <View style={styles.quickCopy}>
+            <AppText variant="label">Movimientos</AppText>
+            <AppText color="muted" variant="caption" numberOfLines={1}>
+              Visitas y Copilot
+            </AppText>
+          </View>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() =>
+            hostAccountActive
+              ? toggleSection("vehicles")
+              : navigation.navigate("HostSetup")
+          }
+          style={({ pressed }) => [
+            styles.quickCard,
+            darkMode && styles.quickCardDark,
+            pressed && styles.quickPressed,
+          ]}
+        >
+          <View style={[styles.quickIcon, darkMode && styles.quickIconDark]}>
+            <AppIcon name="garage" size={19} color={colors.primary} />
+          </View>
+          <View style={styles.quickCopy}>
+            <AppText variant="label">
+              {hostAccountActive ? "Mis vehículos" : "Publicar garage"}
+            </AppText>
+            <AppText color="muted" variant="caption" numberOfLines={1}>
+              {hostAccountActive ? "Cuenta cliente" : "Sumate como anfitrión"}
+            </AppText>
+          </View>
+        </Pressable>
+      </View>
+
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: preferencesExpanded }}
+        accessibilityLabel={`${preferencesExpanded ? "Ocultar" : "Mostrar"} preferencias`}
+        onPress={() => setPreferencesExpanded((expanded) => !expanded)}
+        style={({ pressed }) => [styles.groupToggle, darkMode && styles.groupToggleDark, pressed && styles.quickPressed]}
+      >
+        <View style={[styles.verifiedIcon, darkMode && styles.mutedPillDark]}>
+          <AppIcon name="info" size={17} color={darkMode ? darkColors.accent : colors.primary} />
+        </View>
+        <View style={styles.accountCopy}>
+          <AppText variant="label">Preferencias</AppText>
+          <AppText color="muted" variant="caption">Apariencia y voz</AppText>
+        </View>
+        <AppIcon name={preferencesExpanded ? "chevron-up" : "chevron-down"} size={19} color={darkMode ? darkColors.textMuted : colors.textMuted} />
+      </Pressable>
+      {preferencesExpanded ? <Entrance>
+      <View style={styles.groupContents}>
+      <Surface style={[styles.appearanceCard, darkMode && styles.accountCardDark]}>
+        <View style={styles.appearanceCopy}>
+          <View style={[styles.verifiedIcon, darkMode && styles.mutedPillDark]}>
+            <AppIcon name="info" size={16} color={darkMode ? darkColors.accent : colors.primary} />
+          </View>
+          <View style={styles.accountCopy}>
+            <AppText variant="label">Modo oscuro</AppText>
+            <AppText color="muted" variant="caption">
+              {darkMode ? "Activado" : "Desactivado"}
+            </AppText>
+          </View>
+        </View>
+        <Switch
+          accessibilityLabel="Activar modo oscuro"
+          onValueChange={setDarkMode}
+          value={darkMode}
+          trackColor={{
+            false: colors.border,
+            true: darkColors.primary,
+          }}
+          thumbColor="#FFFFFF"
         />
       </Surface>
+      <Surface style={[styles.accountCard, darkMode && styles.accountCardDark]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: speechPreferencesExpanded }}
+          accessibilityLabel={`${speechPreferencesExpanded ? "Ocultar" : "Mostrar"} opciones de voz de Copilot`}
+          onPress={() =>
+            setSpeechPreferencesExpanded((expanded) => !expanded)
+          }
+          style={({ pressed }) => [
+            styles.speechVoiceHeading,
+            pressed && styles.quickPressed,
+          ]}
+        >
+          <View style={[styles.verifiedIcon, darkMode && styles.mutedPillDark]}>
+            <AppIcon name="volume" size={19} color={colors.primary} />
+          </View>
+          <View style={styles.accountCopy}>
+            <AppText variant="label">Voz de Copilot</AppText>
+            <AppText color="muted" variant="caption">
+              {speechVoiceLoading
+                ? "Buscando voces del dispositivo…"
+                : selectedSpeechVoiceIndex >= 0
+                  ? `Voz ${selectedSpeechVoiceIndex + 1} · ${getSpanishVoiceLocaleLabel(spanishVoices[selectedSpeechVoiceIndex].language)}`
+                  : "Elegí cómo querés escuchar las respuestas"}
+            </AppText>
+          </View>
+          <AppIcon
+            name={speechPreferencesExpanded ? "chevron-up" : "chevron-down"}
+            size={20}
+            color={colors.primary}
+          />
+        </Pressable>
 
-      <Surface style={styles.accountOverview}>
-        <View style={styles.overviewAvatar}>
-          <AppIcon name="user" size={28} color={colors.primary} />
-        </View>
-        <View style={styles.overviewCopy}>
-          <AppText variant="title">
-            {[profile.first_name, profile.last_name]
-              .filter(Boolean)
-              .join(" ") || "Tu cuenta Izipark"}
-          </AppText>
+        {speechPreferencesExpanded ? (
+          <View style={styles.speechPreferencesBody}>
+        {speechVoiceLoading ? (
           <AppText color="muted" variant="caption">
-            {emailVerified ? email : maskPhone(phone)}
+            Buscando voces en español del dispositivo…
           </AppText>
-        </View>
-      </Surface>
+        ) : spanishVoices.length ? (
+          <View style={styles.speechVoiceList}>
+            {spanishVoices.map((voice, index) => {
+              const selected = voice.identifier === selectedSpeechVoiceId;
+              const previewing = voice.identifier === speechPreviewingVoiceId;
+              return (
+                <View
+                  key={voice.identifier}
+                  style={[
+                    styles.speechVoiceOption,
+                    darkMode && styles.speechVoiceOptionDark,
+                    selected && styles.speechVoiceOptionSelected,
+                    darkMode && selected && styles.speechVoiceOptionSelectedDark,
+                  ]}
+                >
+                  <Pressable
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: selected }}
+                    accessibilityLabel={`Seleccionar Voz ${index + 1}, ${getSpanishVoiceLocaleLabel(voice.language)}`}
+                    onPress={() => chooseSpeechVoice(voice)}
+                    style={({ pressed }) => [
+                      styles.speechVoiceSelect,
+                      pressed && styles.quickPressed,
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.speechVoiceNumber,
+                        darkMode && styles.speechVoiceNumberDark,
+                        selected && styles.speechVoiceNumberSelected,
+                      ]}
+                    >
+                      <AppText
+                        color={selected ? "onPrimary" : "muted"}
+                        variant="caption"
+                        style={styles.speechVoiceNumberText}
+                      >
+                        {index + 1}
+                      </AppText>
+                    </View>
+                    <View style={styles.speechVoiceCopy}>
+                      <AppText variant="label">Voz {index + 1}</AppText>
+                      <AppText color="muted" variant="caption">
+                        {getSpanishVoiceLocaleLabel(voice.language)}
+                      </AppText>
+                    </View>
+                    {selected ? (
+                      <AppIcon name="check" size={19} color={colors.primary} />
+                    ) : null}
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Probar Voz ${index + 1}`}
+                    onPress={() => void previewSpeechVoice(voice)}
+                    style={({ pressed }) => [
+                      styles.speechVoicePreview,
+                      darkMode && styles.speechVoicePreviewDark,
+                      pressed && styles.quickPressed,
+                    ]}
+                  >
+                    <AppIcon name="volume" size={16} color={colors.primary} />
+                    <AppText color="primary" variant="caption">
+                      {previewing ? "Sonando" : "Probar"}
+                    </AppText>
+                  </Pressable>
+                </View>
+              );
+            })}
+          </View>
+        ) : (
+          <View style={styles.speechVoiceEmpty}>
+            <AppText variant="label">No hay voces en español disponibles</AppText>
+            <AppText color="muted" variant="caption">
+              Activá o descargá una voz en Ajustes de Android → Texto a voz.
+            </AppText>
+          </View>
+        )}
 
-      <AppText color="muted" variant="caption" style={styles.groupHeading}>
-        TU INFORMACIÓN
-      </AppText>
-      <Surface style={styles.accountCard}>
+        <View style={styles.speechVoiceFooter}>
+          <View style={styles.speechVoiceCopy}>
+            <AppText variant="label">Respuestas breves</AppText>
+            <AppText color="muted" variant="caption">
+              Copilot prioriza respuestas cortas al hablar.
+            </AppText>
+          </View>
+          <Switch
+            accessibilityLabel="Usar respuestas de voz breves"
+            onValueChange={toggleBriefVoiceReplies}
+            value={briefVoiceReplies}
+            trackColor={{
+              false: colors.border,
+              true: darkMode ? darkColors.primary : colors.primary,
+            }}
+            thumbColor="#FFFFFF"
+          />
+        </View>
+        {speechVoiceError ? (
+          <AppText color="muted" variant="caption">
+            {speechVoiceError}
+          </AppText>
+        ) : null}
+        <AppText color="muted" variant="caption">
+          Las voces son del motor de Android y se procesan en este dispositivo.
+        </AppText>
+          </View>
+        ) : null}
+      </Surface>
+      </View>
+      </Entrance> : null}
+
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: profileGroupExpanded }}
+        accessibilityLabel={`${profileGroupExpanded ? "Ocultar" : "Mostrar"} información del perfil`}
+        onPress={() => setProfileGroupExpanded((expanded) => !expanded)}
+        style={({ pressed }) => [styles.groupToggle, darkMode && styles.groupToggleDark, pressed && styles.quickPressed]}
+      >
+        <View style={[styles.verifiedIcon, darkMode && styles.mutedPillDark]}>
+          <AppIcon name="user" size={17} color={darkMode ? darkColors.accent : colors.primary} />
+        </View>
+        <View style={styles.accountCopy}>
+          <AppText variant="label">Mi perfil</AppText>
+          <AppText color="muted" variant="caption">Datos, vehículos y cuenta</AppText>
+        </View>
+        <AppIcon name={profileGroupExpanded ? "chevron-up" : "chevron-down"} size={19} color={darkMode ? darkColors.textMuted : colors.textMuted} />
+      </Pressable>
+      {profileGroupExpanded ? <Entrance>
+      <Surface style={[styles.profileCluster, darkMode && styles.profileClusterDark]}>
+      <Surface style={[styles.accountCard, darkMode && styles.accountCardDark]}>
         <Pressable
           accessibilityRole="button"
           accessibilityState={{ expanded: expandedSections.profile }}
@@ -725,11 +1143,13 @@ export function AccountHomeScreen({
           style={styles.accordionHeader}
         >
           <View style={styles.sectionHeading}>
-            <View style={styles.verifiedIcon}>
+            <View
+              style={[styles.verifiedIcon, darkMode && styles.mutedPillDark]}
+            >
               <AppIcon name="user" size={18} color={colors.primary} />
             </View>
             <View style={styles.accountCopy}>
-              <AppText variant="title">Tu perfil</AppText>
+              <AppText variant="label">Tu perfil</AppText>
               <AppText color="muted" variant="caption" numberOfLines={1}>
                 {[profile.first_name, profile.last_name]
                   .filter(Boolean)
@@ -812,14 +1232,21 @@ export function AccountHomeScreen({
               />
             ) : null}
             {profileError ? (
-              <View style={styles.errorBanner}>
+              <View
+                style={[styles.errorBanner, darkMode && styles.errorBannerDark]}
+              >
                 <AppText accessibilityRole="alert" style={styles.error}>
                   {profileError}
                 </AppText>
               </View>
             ) : null}
             {profileMessage ? (
-              <View style={styles.successBanner}>
+              <View
+                style={[
+                  styles.successBanner,
+                  darkMode && styles.successBannerDark,
+                ]}
+              >
                 <AppText
                   accessibilityLiveRegion="polite"
                   color="primary"
@@ -833,7 +1260,7 @@ export function AccountHomeScreen({
         ) : null}
       </Surface>
 
-      <Surface style={styles.accountCard}>
+      <Surface style={[styles.accountCard, darkMode && styles.accountCardDark]}>
         <Pressable
           accessibilityRole="button"
           accessibilityState={{ expanded: expandedSections.vehicles }}
@@ -841,11 +1268,13 @@ export function AccountHomeScreen({
           style={styles.accordionHeader}
         >
           <View style={styles.sectionHeading}>
-            <View style={styles.verifiedIcon}>
+            <View
+              style={[styles.verifiedIcon, darkMode && styles.mutedPillDark]}
+            >
               <AppIcon name="garage" size={19} color={colors.primary} />
             </View>
             <View style={styles.accountCopy}>
-              <AppText variant="title">Mis vehículos</AppText>
+              <AppText variant="label">Mis vehículos</AppText>
               <AppText color="muted" variant="caption" numberOfLines={1}>
                 {loadingVehicles
                   ? "Cargando vehículos…"
@@ -864,9 +1293,20 @@ export function AccountHomeScreen({
             ) : vehicles.length ? (
               <View style={styles.vehicleList}>
                 {vehicles.map((vehicle) => (
-                  <View key={vehicle.id} style={styles.vehicleItem}>
+                  <View
+                    key={vehicle.id}
+                    style={[
+                      styles.vehicleItem,
+                      darkMode && styles.innerCardDark,
+                    ]}
+                  >
                     <View style={styles.vehicleSummary}>
-                      <View style={styles.vehicleIcon}>
+                      <View
+                        style={[
+                          styles.vehicleIcon,
+                          darkMode && styles.mutedPillDark,
+                        ]}
+                      >
                         <AppIcon
                           name="garage"
                           size={18}
@@ -882,7 +1322,12 @@ export function AccountHomeScreen({
                         </AppText>
                       </View>
                       {vehicle.is_default ? (
-                        <View style={styles.defaultVehiclePill}>
+                        <View
+                          style={[
+                            styles.defaultVehiclePill,
+                            darkMode && styles.mutedPillDark,
+                          ]}
+                        >
                           <AppText color="primary" variant="caption">
                             HABITUAL
                           </AppText>
@@ -918,7 +1363,12 @@ export function AccountHomeScreen({
                 ))}
               </View>
             ) : (
-              <View style={styles.vehicleEmptyState}>
+              <View
+                style={[
+                  styles.vehicleEmptyState,
+                  darkMode && styles.innerCardDark,
+                ]}
+              >
                 <AppText variant="label">
                   Todavía no agregaste un vehículo
                 </AppText>
@@ -966,6 +1416,70 @@ export function AccountHomeScreen({
                 placeholder="Ej.: Etios"
                 value={vehicleForm.model}
               />
+              <AppText color="muted" variant="caption">
+                Medidas del vehículo en cm. Son datos declarados por vos y
+                sirven como orientación; dejalas vacías si no las conocés.
+              </AppText>
+              <View style={styles.vehicleDimensionsRow}>
+                <View style={{ flex: 1 }}>
+                  <TextField
+                    label="Largo"
+                    keyboardType="number-pad"
+                    placeholder="450"
+                    value={
+                      vehicleForm.length_cm === null
+                        ? ""
+                        : String(vehicleForm.length_cm)
+                    }
+                    onChangeText={(value) =>
+                      setVehicleForm((current) => ({
+                        ...current,
+                        length_cm: value
+                          ? Number(value.replace(/\D/g, "").slice(0, 4)) || null
+                          : null,
+                      }))
+                    }
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <TextField
+                    label="Ancho"
+                    keyboardType="number-pad"
+                    placeholder="180"
+                    value={
+                      vehicleForm.width_cm === null
+                        ? ""
+                        : String(vehicleForm.width_cm)
+                    }
+                    onChangeText={(value) =>
+                      setVehicleForm((current) => ({
+                        ...current,
+                        width_cm: value
+                          ? Number(value.replace(/\D/g, "").slice(0, 4)) || null
+                          : null,
+                      }))
+                    }
+                  />
+                </View>
+              </View>
+              <TextField
+                label="Altura"
+                keyboardType="number-pad"
+                placeholder="160"
+                value={
+                  vehicleForm.height_cm === null
+                    ? ""
+                    : String(vehicleForm.height_cm)
+                }
+                onChangeText={(value) =>
+                  setVehicleForm((current) => ({
+                    ...current,
+                    height_cm: value
+                      ? Number(value.replace(/\D/g, "").slice(0, 4)) || null
+                      : null,
+                  }))
+                }
+              />
               <Action
                 disabled={vehicleBusy || loadingVehicles}
                 label={
@@ -988,14 +1502,21 @@ export function AccountHomeScreen({
               ) : null}
             </View>
             {vehicleError ? (
-              <View style={styles.errorBanner}>
+              <View
+                style={[styles.errorBanner, darkMode && styles.errorBannerDark]}
+              >
                 <AppText accessibilityRole="alert" style={styles.error}>
                   {vehicleError}
                 </AppText>
               </View>
             ) : null}
             {vehicleMessage ? (
-              <View style={styles.successBanner}>
+              <View
+                style={[
+                  styles.successBanner,
+                  darkMode && styles.successBannerDark,
+                ]}
+              >
                 <AppText
                   accessibilityLiveRegion="polite"
                   color="primary"
@@ -1012,7 +1533,7 @@ export function AccountHomeScreen({
       <AppText color="muted" variant="caption" style={styles.groupHeading}>
         PAGOS
       </AppText>
-      <Surface style={styles.accountCard}>
+      <Surface style={[styles.accountCard, darkMode && styles.accountCardDark]}>
         <Pressable
           accessibilityRole="button"
           accessibilityState={{ expanded: expandedSections.payments }}
@@ -1020,15 +1541,17 @@ export function AccountHomeScreen({
           style={styles.accordionHeader}
         >
           <View style={styles.sectionHeading}>
-            <View style={styles.verifiedIcon}>
+            <View
+              style={[styles.verifiedIcon, darkMode && styles.mutedPillDark]}
+            >
               <AppIcon name="payment-card" size={20} color={colors.primary} />
             </View>
             <View style={styles.accountCopy}>
-              <AppText variant="title">Medios de pago</AppText>
+              <AppText variant="label">Medios de pago</AppText>
               <AppText color="muted" variant="caption" numberOfLines={1}>
                 {loadingPaymentMethods
-                  ? "Cargando tarjetas…"
-                  : `${paymentMethods.length} ${paymentMethods.length === 1 ? "tarjeta" : "tarjetas"} guardadas`}
+                  ? "Cargando…"
+                  : `${paymentMethods.length} guardadas · Demo`}
               </AppText>
             </View>
             <AppText color="primary" variant="caption">
@@ -1038,27 +1561,22 @@ export function AccountHomeScreen({
         </Pressable>
         {expandedSections.payments ? (
           <View style={styles.accordionContent}>
-            <View style={styles.paymentNotice}>
-              <AppText color="primary" variant="label">
-                Modo demostración: no ingreses datos de una tarjeta real.
-              </AppText>
-              <AppText color="muted" variant="caption">
-                El número y el código de seguridad se usan solo para validar
-                este formulario y se descartan al guardar. Solo queda una ficha
-                ficticia en este dispositivo; no se procesan pagos.
-              </AppText>
-            </View>
-
             {loadingPaymentMethods ? (
-              <AppText color="muted">Cargando tarjetas de prueba…</AppText>
+              <AppText color="muted">Cargando…</AppText>
             ) : paymentMethods.length ? (
               <View style={styles.paymentList}>
                 {paymentMethods.map((method) => (
-                  <View key={method.id} style={styles.paymentMethod}>
+                  <View
+                    key={method.id}
+                    style={[
+                      styles.paymentMethod,
+                      darkMode && styles.innerCardDark,
+                    ]}
+                  >
                     <View style={styles.paymentMethodSummary}>
-                      <View style={styles.paymentCardMark}>
-                        <View style={styles.paymentCardStripe} />
-                        <View style={styles.paymentCardChip} />
+                      <View style={[styles.paymentCardMark, darkMode && styles.paymentCardMarkDark]}>
+                        <View style={[styles.paymentCardStripe, darkMode && styles.paymentCardStripeDark]} />
+                        <View style={[styles.paymentCardChip, darkMode && styles.paymentCardChipDark]} />
                       </View>
                       <View style={styles.paymentDetails}>
                         <AppText variant="bodyStrong" numberOfLines={1}>
@@ -1067,17 +1585,14 @@ export function AccountHomeScreen({
                         <AppText color="muted" variant="label">
                           {method.brand} ···· {method.lastFour}
                         </AppText>
-                        <AppText
-                          color="muted"
-                          variant="caption"
-                          numberOfLines={1}
-                        >
-                          {method.cardholder} · Vence{" "}
-                          {formatCardExpiration(method)}
-                        </AppText>
                       </View>
                       {method.isDefault ? (
-                        <View style={styles.defaultVehiclePill}>
+                        <View
+                          style={[
+                            styles.defaultVehiclePill,
+                            darkMode && styles.mutedPillDark,
+                          ]}
+                        >
                           <AppText color="primary" variant="caption">
                             PRINCIPAL
                           </AppText>
@@ -1108,37 +1623,28 @@ export function AccountHomeScreen({
                 ))}
               </View>
             ) : (
-              <View style={styles.vehicleEmptyState}>
+              <View
+                style={[
+                  styles.vehicleEmptyState,
+                  darkMode && styles.innerCardDark,
+                ]}
+              >
                 <AppText variant="label">
-                  Todavía no agregaste una tarjeta de prueba
-                </AppText>
-                <AppText color="muted" variant="caption">
-                  Podés guardar varias y elegir una como principal para futuras
-                  pruebas de checkout.
+                  Sin medios de pago guardados
                 </AppText>
               </View>
             )}
 
             {showPaymentForm ? (
               <View style={styles.paymentForm}>
-                <AppText variant="bodyStrong">
-                  Agregar tarjeta de prueba
-                </AppText>
-                <PaymentCardPreview
-                  alias={paymentForm.alias}
-                  brand={getDemoCardBrand(
-                    paymentForm.number.replace(/\D/g, ""),
-                  )}
-                  cardholder={paymentForm.cardholder}
-                  number={paymentForm.number}
-                  expiration={paymentForm.expiration}
-                  securityCode={paymentForm.securityCode}
-                  side={paymentCardSide}
-                />
+                <View style={styles.paymentFormTitle}>
+                  <AppIcon name="payment-card" size={18} color={darkMode ? darkColors.accent : colors.primary} />
+                  <AppText variant="label">Nueva tarjeta</AppText>
+                </View>
                 <TextField
                   autoCapitalize="words"
                   disabled={paymentBusy}
-                  label="Nombre para identificarla"
+                  label="Nombre"
                   maxLength={32}
                   onChangeText={(alias) =>
                     setPaymentForm((current) => ({ ...current, alias }))
@@ -1149,21 +1655,19 @@ export function AccountHomeScreen({
                 <TextField
                   autoCapitalize="words"
                   disabled={paymentBusy}
-                  label="Nombre del titular"
+                  label="Titular"
                   maxLength={80}
                   onChangeText={(cardholder) =>
                     setPaymentForm((current) => ({ ...current, cardholder }))
                   }
-                  onFocus={() => setPaymentCardSide("front")}
                   placeholder="Como aparece en la tarjeta"
                   value={paymentForm.cardholder}
                 />
                 <TextField
                   autoCapitalize="none"
                   disabled={paymentBusy}
-                  hint="Solo datos ficticios; se conserva únicamente la terminación."
                   keyboardType="number-pad"
-                  label="Número de tarjeta de prueba"
+                  label="Número"
                   maxLength={23}
                   onChangeText={(number) =>
                     setPaymentForm((current) => ({
@@ -1171,7 +1675,6 @@ export function AccountHomeScreen({
                       number: formatCardNumber(number),
                     }))
                   }
-                  onFocus={() => setPaymentCardSide("front")}
                   placeholder="0000 0000 0000 0000"
                   value={paymentForm.number}
                 />
@@ -1189,7 +1692,6 @@ export function AccountHomeScreen({
                           expiration: formatCardExpirationInput(expiration),
                         }))
                       }
-                      onFocus={() => setPaymentCardSide("front")}
                       placeholder="MM/AA"
                       value={paymentForm.expiration}
                     />
@@ -1197,7 +1699,6 @@ export function AccountHomeScreen({
                   <View style={styles.paymentFormHalf}>
                     <TextField
                       disabled={paymentBusy}
-                      hint="No se guarda."
                       keyboardType="number-pad"
                       label="Código de seguridad"
                       maxLength={4}
@@ -1209,7 +1710,6 @@ export function AccountHomeScreen({
                             .slice(0, 4),
                         }))
                       }
-                      onFocus={() => setPaymentCardSide("back")}
                       placeholder="CVV"
                       secureTextEntry
                       value={paymentForm.securityCode}
@@ -1217,7 +1717,12 @@ export function AccountHomeScreen({
                   </View>
                 </View>
                 {paymentError ? (
-                  <View style={styles.errorBanner}>
+                  <View
+                    style={[
+                      styles.errorBanner,
+                      darkMode && styles.errorBannerDark,
+                    ]}
+                  >
                     <AppText accessibilityRole="alert" style={styles.error}>
                       {paymentError}
                     </AppText>
@@ -1226,7 +1731,7 @@ export function AccountHomeScreen({
                 <Action
                   disabled={paymentBusy}
                   label={
-                    paymentBusy ? "Guardando…" : "Guardar tarjeta de prueba"
+                    paymentBusy ? "Guardando…" : "Guardar tarjeta"
                   }
                   onPress={() => void saveDemoPaymentMethod()}
                   style={styles.saveDataAction}
@@ -1236,7 +1741,6 @@ export function AccountHomeScreen({
                   label="Cancelar"
                   onPress={() => {
                     setPaymentForm(emptyDemoPaymentForm);
-                    setPaymentCardSide("front");
                     setPaymentError("");
                     setShowPaymentForm(false);
                   }}
@@ -1245,31 +1749,31 @@ export function AccountHomeScreen({
               </View>
             ) : (
               <Action
-                label="Agregar tarjeta de prueba"
+                label="Agregar tarjeta"
                 onPress={() => {
                   setPaymentError("");
                   setPaymentMessage("");
-                  setPaymentCardSide("front");
                   setShowPaymentForm(true);
                 }}
               />
             )}
 
-            <Action
-              label="Mercado Pago · Próximamente"
-              onPress={showMercadoPagoComingSoon}
-              variant="secondary"
-            />
-
             {paymentError && !showPaymentForm ? (
-              <View style={styles.errorBanner}>
+              <View
+                style={[styles.errorBanner, darkMode && styles.errorBannerDark]}
+              >
                 <AppText accessibilityRole="alert" style={styles.error}>
                   {paymentError}
                 </AppText>
               </View>
             ) : null}
             {paymentMessage ? (
-              <View style={styles.successBanner}>
+              <View
+                style={[
+                  styles.successBanner,
+                  darkMode && styles.successBannerDark,
+                ]}
+              >
                 <AppText
                   accessibilityLiveRegion="polite"
                   color="primary"
@@ -1286,7 +1790,7 @@ export function AccountHomeScreen({
       <AppText color="muted" variant="caption" style={styles.groupHeading}>
         CUENTA Y SEGURIDAD
       </AppText>
-      <Surface style={styles.accountCard}>
+      <Surface style={[styles.accountCard, darkMode && styles.accountCardDark]}>
         <Pressable
           accessibilityRole="button"
           accessibilityState={{ expanded: expandedSections.access }}
@@ -1294,11 +1798,13 @@ export function AccountHomeScreen({
           style={styles.accordionHeader}
         >
           <View style={styles.sectionHeading}>
-            <View style={styles.verifiedIcon}>
+            <View
+              style={[styles.verifiedIcon, darkMode && styles.mutedPillDark]}
+            >
               <AppIcon name="user" size={18} color={colors.primary} />
             </View>
             <View style={styles.accountCopy}>
-              <AppText variant="title">Acceso a tu cuenta</AppText>
+              <AppText variant="label">Acceso a tu cuenta</AppText>
               <AppText color="muted" variant="caption" numberOfLines={1}>
                 Podés usar el teléfono o un email validado.
               </AppText>
@@ -1399,14 +1905,21 @@ export function AccountHomeScreen({
               </AppText>
             )}
             {emailError ? (
-              <View style={styles.errorBanner}>
+              <View
+                style={[styles.errorBanner, darkMode && styles.errorBannerDark]}
+              >
                 <AppText accessibilityRole="alert" style={styles.error}>
                   {emailError}
                 </AppText>
               </View>
             ) : null}
             {emailMessage ? (
-              <View style={styles.successBanner}>
+              <View
+                style={[
+                  styles.successBanner,
+                  darkMode && styles.successBannerDark,
+                ]}
+              >
                 <AppText
                   accessibilityLiveRegion="polite"
                   color="primary"
@@ -1416,16 +1929,10 @@ export function AccountHomeScreen({
                 </AppText>
               </View>
             ) : null}
-            <Action
-              label="Cerrar sesión"
-              onPress={() => void handleSignOut()}
-              variant="secondary"
-              style={styles.signOutAction}
-            />
           </View>
         ) : null}
       </Surface>
-      <Surface style={styles.accountCard}>
+      <Surface style={[styles.accountCard, darkMode && styles.accountCardDark]}>
         <Pressable
           accessibilityRole="button"
           accessibilityState={{ expanded: expandedSections.lifecycle }}
@@ -1433,11 +1940,13 @@ export function AccountHomeScreen({
           style={styles.accordionHeader}
         >
           <View style={styles.sectionHeading}>
-            <View style={styles.verifiedIcon}>
+            <View
+              style={[styles.verifiedIcon, darkMode && styles.mutedPillDark]}
+            >
               <AppIcon name="user" size={18} color={colors.primary} />
             </View>
             <View style={styles.accountCopy}>
-              <AppText variant="title">Acceso y baja de cuenta</AppText>
+              <AppText variant="label">Acceso y baja de cuenta</AppText>
               <AppText color="muted" variant="caption" numberOfLines={1}>
                 Solicitudes y control de acceso
               </AppText>
@@ -1454,7 +1963,12 @@ export function AccountHomeScreen({
               revisión y no borra tus datos automáticamente.
             </AppText>
             {accountDeletionRequest ? (
-              <View style={styles.accountRequestStatus}>
+              <View
+                style={[
+                  styles.accountRequestStatus,
+                  darkMode && styles.mutedPillDark,
+                ]}
+              >
                 <AppText variant="label">Solicitud de baja registrada</AppText>
                 <AppText color="muted" variant="caption">
                   Estado:{" "}
@@ -1487,7 +2001,9 @@ export function AccountHomeScreen({
               variant="secondary"
             />
             {accountActionError ? (
-              <View style={styles.errorBanner}>
+              <View
+                style={[styles.errorBanner, darkMode && styles.errorBannerDark]}
+              >
                 <AppText accessibilityRole="alert" style={styles.error}>
                   {accountActionError}
                 </AppText>
@@ -1496,6 +2012,16 @@ export function AccountHomeScreen({
           </View>
         ) : null}
       </Surface>
+
+      </Surface>
+      </Entrance> : null}
+
+      <Action
+        label="Cerrar sesión"
+        onPress={() => void handleSignOut()}
+        variant="secondary"
+        style={styles.signOutAction}
+      />
 
       <View style={styles.footer}>
         <AppText color="muted" variant="caption" style={styles.footerText}>
@@ -1509,6 +2035,14 @@ export function AccountHomeScreen({
 function maskPhone(phone: string) {
   if (phone.length < 6) return "Teléfono verificado";
   return `${phone.slice(0, 4)}••••${phone.slice(-3)}`;
+}
+
+function formatArs(value: number) {
+  return value.toLocaleString("es-AR", {
+    style: "currency",
+    currency: "ARS",
+    maximumFractionDigits: 0,
+  });
 }
 
 function normalizePlate(plate: string) {
@@ -1546,11 +2080,7 @@ function getDemoCardBrand(number: string) {
   if (number.startsWith("4")) return "Visa";
   if (/^(5[1-5]|2[2-7])/.test(number)) return "Mastercard";
   if (/^3[47]/.test(number)) return "American Express";
-  return "Tarjeta de prueba";
-}
-
-function formatCardExpiration(method: DemoPaymentMethod) {
-  return `${String(method.expirationMonth).padStart(2, "0")}/${String(method.expirationYear).slice(-2)}`;
+  return "Otra";
 }
 
 function areProfilesEqual(left: UserProfile, right: UserProfile) {
@@ -1575,34 +2105,227 @@ function formatBirthDate(value: string) {
 const styles = StyleSheet.create({
   content: {
     flexGrow: 1,
-    gap: spacing.xl,
-    paddingTop: spacing.xl,
+    gap: spacing.md,
+    paddingTop: spacing.md,
     paddingBottom: spacing.xxxl,
   },
-  accountOverview: {
+  backToMenu: {
+    alignSelf: "flex-start",
+    minHeight: 42,
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.md,
-    paddingVertical: spacing.lg,
+    gap: spacing.xs,
+    paddingHorizontal: spacing.md,
+    borderWidth: 1.5,
+    borderColor: colors.primary,
+    borderRadius: radii.full,
+    backgroundColor: colors.surface,
+  },
+  backToMenuDark: {
+    borderColor: darkColors.accent,
+    backgroundColor: darkColors.surface,
+  },
+  pressed: { opacity: 0.78 },
+  pageHeading: {
+    gap: spacing.xs,
+    paddingTop: spacing.xs,
+    paddingBottom: spacing.sm,
+  },
+  profileCluster: {
+    gap: spacing.sm,
+    padding: spacing.sm,
+    borderRadius: radii.xl,
+    backgroundColor: colors.surfaceMuted,
+  },
+  profileClusterDark: {
+    borderColor: darkColors.border,
+    backgroundColor: darkColors.backgroundBlock,
+  },
+  groupToggle: {
+    minHeight: 56,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    paddingHorizontal: spacing.sm,
+    borderWidth: 1,
+    borderColor: colors.resultCardBorder,
+    borderRadius: radii.md,
     backgroundColor: colors.resultCard,
   },
-  hostEntry: { gap: spacing.md, backgroundColor: colors.resultCard },
-  overviewAvatar: {
-    width: 56,
-    height: 56,
+  groupToggleDark: {
+    borderColor: darkColors.resultCardBorder,
+    backgroundColor: darkColors.resultCard,
+  },
+  groupContents: { gap: spacing.sm },
+  appearanceCard: {
+    minHeight: 58,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingVertical: spacing.sm,
+  },
+  appearanceCopy: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+  },
+  speechVoiceHeading: {
+    minHeight: 50,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+  },
+  speechPreferencesBody: { gap: spacing.sm, paddingTop: spacing.xs },
+  speechVoiceList: { gap: spacing.sm },
+  speechVoiceOption: {
+    minHeight: 56,
+    flexDirection: "row",
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: colors.resultCardBorder,
+    borderRadius: radii.md,
+    backgroundColor: colors.surface,
+  },
+  speechVoiceOptionDark: {
+    backgroundColor: darkColors.surface,
+    borderColor: darkColors.border,
+  },
+  speechVoiceOptionSelected: {
+    borderColor: colors.primary,
+    backgroundColor: colors.primaryMuted,
+  },
+  speechVoiceOptionSelectedDark: {
+    borderColor: darkColors.primary,
+    backgroundColor: darkColors.primaryMuted,
+  },
+  speechVoiceSelect: {
+    flex: 1,
+    minHeight: 54,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    paddingHorizontal: spacing.sm,
+  },
+  speechVoiceNumber: {
+    width: 30,
+    height: 30,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: radii.full,
+    backgroundColor: colors.surfaceMuted,
+  },
+  speechVoiceNumberDark: { backgroundColor: darkColors.surfaceMuted },
+  speechVoiceNumberSelected: { backgroundColor: colors.primary },
+  speechVoiceNumberText: { fontWeight: "800" },
+  speechVoiceCopy: { flex: 1, minWidth: 0, gap: 2 },
+  speechVoicePreview: {
+    minHeight: 36,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing.xs,
+    marginRight: spacing.sm,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radii.full,
+    backgroundColor: colors.primaryMuted,
+  },
+  speechVoicePreviewDark: { backgroundColor: darkColors.primaryMuted },
+  speechVoiceEmpty: {
+    gap: spacing.xs,
+    padding: spacing.md,
+    borderRadius: radii.md,
+    backgroundColor: colors.surface,
+  },
+  speechVoiceFooter: {
+    minHeight: 58,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+    paddingTop: spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  mutedPillDark: { backgroundColor: darkColors.primaryMuted },
+  innerCardDark: {
+    backgroundColor: darkColors.surface,
+    borderColor: darkColors.border,
+  },
+  successBannerDark: {
+    backgroundColor: darkColors.infoSurface,
+    borderColor: darkColors.infoBorder,
+  },
+  errorBannerDark: {
+    backgroundColor: "#402522",
+    borderColor: "#74433B",
+  },
+  walletSummary: {
+    minHeight: 56,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radii.lg,
+    backgroundColor: colors.surface,
+  },
+  walletSummaryDark: {
+    borderColor: darkColors.border,
+    backgroundColor: darkColors.surface,
+  },
+  walletSummaryTop: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  walletIcon: {
+    width: 30,
+    height: 30,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: radii.md,
+    backgroundColor: colors.primaryMuted,
+  },
+  walletIconDark: { backgroundColor: darkColors.primaryMuted },
+  quickRow: { flexDirection: "row", gap: spacing.sm },
+  quickCard: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 58,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    padding: spacing.sm,
+    borderWidth: 1,
+    borderColor: colors.resultCardBorder,
+    borderRadius: radii.md,
+    backgroundColor: colors.resultCard,
+  },
+  quickCardDark: {
+    backgroundColor: darkColors.resultCard,
+    borderColor: darkColors.resultCardBorder,
+  },
+  quickIcon: {
+    width: 32,
+    height: 32,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: radii.full,
     backgroundColor: colors.primaryMuted,
   },
-  overviewCopy: { flex: 1, minWidth: 0, gap: spacing.xs },
+  quickIconDark: { backgroundColor: darkColors.primaryMuted },
+  quickCopy: { flex: 1, minWidth: 0, gap: 2 },
+  quickPressed: { opacity: 0.82 },
   groupHeading: {
     marginTop: spacing.sm,
     fontWeight: "700",
     letterSpacing: 1,
   },
-  accordionHeader: { minHeight: 56, justifyContent: "center" },
-  accordionContent: { gap: spacing.md, paddingTop: spacing.md },
+  accordionHeader: { minHeight: 50, justifyContent: "center" },
+  accordionContent: { gap: spacing.sm, paddingTop: spacing.sm },
   brandRow: { flexDirection: "row", alignItems: "center", gap: spacing.md },
   brandCopy: { gap: 2 },
   brandName: { letterSpacing: 1.5 },
@@ -1624,30 +2347,34 @@ const styles = StyleSheet.create({
   },
   hero: {
     overflow: "hidden",
-    gap: spacing.xl,
-    padding: spacing.xl,
-    borderColor: colors.primaryPressed,
-    borderRadius: 28,
-    backgroundColor: colors.primaryPressed,
-  },
-  accountCard: { gap: spacing.lg, backgroundColor: colors.resultCard },
-  vehicleList: { gap: spacing.md },
-  vehicleItem: {
     gap: spacing.md,
     padding: spacing.md,
+    borderColor: colors.primaryPressed,
+    borderRadius: 22,
+    backgroundColor: colors.primaryPressed,
+  },
+  accountCard: { gap: spacing.md, backgroundColor: colors.resultCard },
+  accountCardDark: {
+    backgroundColor: darkColors.resultCard,
+    borderColor: darkColors.resultCardBorder,
+  },
+  vehicleList: { gap: spacing.sm },
+  vehicleItem: {
+    gap: spacing.sm,
+    padding: spacing.sm,
     borderWidth: 1,
     borderColor: colors.resultCardBorder,
-    borderRadius: radii.lg,
+    borderRadius: radii.md,
     backgroundColor: colors.surface,
   },
   vehicleSummary: {
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.md,
+    gap: spacing.sm,
   },
   vehicleIcon: {
-    width: 40,
-    height: 40,
+    width: 34,
+    height: 34,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: radii.md,
@@ -1663,12 +2390,12 @@ const styles = StyleSheet.create({
   vehicleActions: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: spacing.sm,
+    gap: spacing.xs,
   },
   vehicleAction: {
     flex: 1,
     minWidth: 106,
-    minHeight: 44,
+    minHeight: 40,
     paddingHorizontal: spacing.sm,
   },
   vehicleEmptyState: {
@@ -1685,6 +2412,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: colors.border,
   },
+  vehicleDimensionsRow: { flexDirection: "row", gap: spacing.md },
   paymentMethod: {
     gap: spacing.md,
     padding: spacing.md,
@@ -1706,6 +2434,11 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: colors.border,
   },
+  paymentFormTitle: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+  },
   paymentFormRow: { flexDirection: "row", gap: spacing.md },
   paymentFormHalf: { flex: 1, minWidth: 0 },
   paymentCardMark: {
@@ -1716,17 +2449,20 @@ const styles = StyleSheet.create({
     borderRadius: radii.sm,
     backgroundColor: colors.primaryPressed,
   },
+  paymentCardMarkDark: { backgroundColor: darkColors.primaryMuted },
   paymentCardStripe: {
     height: 5,
     marginHorizontal: -6,
     backgroundColor: colors.accentMuted,
   },
+  paymentCardStripeDark: { backgroundColor: darkColors.textMuted },
   paymentCardChip: {
     width: 11,
     height: 8,
     borderRadius: 2,
     backgroundColor: colors.accentMuted,
   },
+  paymentCardChipDark: { backgroundColor: darkColors.accent },
   paymentDetails: { flex: 1, minWidth: 0, gap: 2 },
   demoPill: {
     paddingHorizontal: spacing.sm,
@@ -1734,27 +2470,20 @@ const styles = StyleSheet.create({
     borderRadius: radii.full,
     backgroundColor: colors.primaryMuted,
   },
-  paymentNotice: {
-    padding: spacing.md,
-    borderWidth: 1,
-    borderColor: colors.infoBorder,
-    borderRadius: radii.md,
-    backgroundColor: colors.infoSurface,
-  },
   sectionHeading: {
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.md,
+    gap: spacing.sm,
   },
   verifiedIcon: {
-    width: 42,
-    height: 42,
+    width: 34,
+    height: 34,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: radii.full,
+    borderRadius: radii.md,
     backgroundColor: colors.primaryMuted,
   },
-  accountCopy: { flex: 1, gap: spacing.xs },
+  accountCopy: { flex: 1, gap: 2 },
   accountRequestStatus: {
     gap: spacing.xs,
     padding: spacing.md,
@@ -1764,7 +2493,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primaryMuted,
   },
   infoRow: {
-    minHeight: 42,
+    minHeight: 38,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",

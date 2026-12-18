@@ -1,5 +1,5 @@
-import { useRef } from "react";
-import { Animated, Pressable } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { AccessibilityInfo, Animated, Easing, Pressable } from "react-native";
 import type { PressableProps, PressableStateCallbackType } from "react-native";
 import type { StyleProp, ViewStyle } from "react-native";
 
@@ -17,12 +17,32 @@ export function AnimatedPressable({
   ...props
 }: AnimatedPressableProps) {
   const scale = useRef(new Animated.Value(1)).current;
+  const [reduceMotion, setReduceMotion] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void AccessibilityInfo.isReduceMotionEnabled().then((enabled) => {
+      if (active) setReduceMotion(enabled);
+    });
+    const subscription = AccessibilityInfo.addEventListener(
+      "reduceMotionChanged",
+      setReduceMotion,
+    );
+    return () => {
+      active = false;
+      subscription.remove();
+    };
+  }, []);
 
   const animateScale = (toValue: number) => {
-    Animated.spring(scale, {
+    if (reduceMotion) {
+      scale.setValue(1);
+      return;
+    }
+    Animated.timing(scale, {
       toValue,
-      speed: 28,
-      bounciness: 4,
+      duration: toValue === 1 ? 180 : 140,
+      easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
     }).start();
   };

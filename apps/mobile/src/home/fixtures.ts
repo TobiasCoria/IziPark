@@ -16,9 +16,11 @@ export interface ParkingOption extends ParkingOptionSummary {
   latitude: number;
   longitude: number;
   osmElement?: { type: "node" | "way"; id: string };
-  dataSource?: "host" | "catalog";
+  dataSource?: "host" | "catalog" | "google_places" | "verified_catalog";
   listingMode?: "reservable" | "informational";
   locationApproximate?: boolean;
+  walkingDurationSeconds?: number;
+  distanceSource?: "walking_route" | "straight_line";
   ratingSummary?: { average: number; count: number };
   hostDetails?: {
     capacity: string;
@@ -26,9 +28,18 @@ export interface ParkingOption extends ParkingOptionSummary {
     hourlyRate: string;
     weeklyRate: string;
     covered: "covered" | "open";
+    maxVehicleLengthCm?: number | null;
+    maxVehicleWidthCm?: number | null;
+    maxVehicleHeightCm?: number | null;
     accessRules: string;
     restrictions: string;
     description: string;
+  };
+  availabilityReport?: {
+    availableSpaces?: number;
+    reportedAt: string;
+    capacity: number;
+    fresh: boolean;
   };
 }
 
@@ -80,7 +91,7 @@ export const parkingOptions: readonly ParkingOption[] = [
     address: "Corrientes · Rosario",
     destinationDistanceMeters: 1_130,
     kind: "traditional_parking",
-    note: "Registrado en OpenStreetMap (node 5810155053). Vigencia y operación no verificadas.",
+    note: "Referencia de mapa comunitario. Vigencia y operación no verificadas.",
     latitude: -32.9464,
     longitude: -60.64237,
     osmElement: { type: "node", id: "5810155053" },
@@ -92,7 +103,7 @@ export const parkingOptions: readonly ParkingOption[] = [
     address: "Rosario, Santa Fe",
     destinationDistanceMeters: 1_260,
     kind: "traditional_parking",
-    note: "Registrado en OpenStreetMap (way 276767014). Vigencia y operación no verificadas.",
+    note: "Referencia de mapa comunitario. Vigencia y operación no verificadas.",
     latitude: -32.94272,
     longitude: -60.64221,
     osmElement: { type: "way", id: "276767014" },
@@ -104,7 +115,7 @@ export const parkingOptions: readonly ParkingOption[] = [
     address: "Catamarca · Rosario",
     destinationDistanceMeters: 600,
     kind: "traditional_parking",
-    note: "Registrado en OpenStreetMap (node 5355902916). Vigencia y operación no verificadas.",
+    note: "Referencia de mapa comunitario. Vigencia y operación no verificadas.",
     latitude: -32.93858,
     longitude: -60.64729,
     osmElement: { type: "node", id: "5355902916" },
@@ -116,7 +127,7 @@ export const parkingOptions: readonly ParkingOption[] = [
     address: "Rosario, Santa Fe",
     destinationDistanceMeters: 1_200,
     kind: "traditional_parking",
-    note: "Registrado en OpenStreetMap (way 397523696). Vigencia y operación no verificadas.",
+    note: "Referencia de mapa comunitario. Vigencia y operación no verificadas.",
     latitude: -32.95546,
     longitude: -60.64858,
     osmElement: { type: "way", id: "397523696" },
@@ -128,7 +139,7 @@ export const parkingOptions: readonly ParkingOption[] = [
     address: "Virasoro · Rosario",
     destinationDistanceMeters: 2_300,
     kind: "traditional_parking",
-    note: "Registrado en OpenStreetMap (node 11071228605). Vigencia y operación no verificadas.",
+    note: "Referencia de mapa comunitario. Vigencia y operación no verificadas.",
     latitude: -32.97011,
     longitude: -60.64319,
     osmElement: { type: "node", id: "11071228605" },

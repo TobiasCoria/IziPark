@@ -1,13 +1,20 @@
 import { Pressable, StyleSheet, View } from "react-native";
 import type { PressableProps } from "react-native";
 
-import { AnimatedPressable, AppIcon, AppText, Surface } from "../components";
-import type { AppIconName } from "../components";
+import {
+  AnimatedPressable,
+  AppIcon,
+  AppText,
+  StatusBadge,
+  Surface,
+} from "../components";
 import { colors, radii, spacing } from "../theme";
 import type { ParkingSupplyKind } from "@izipark/contracts";
 import type { ParkingOption } from "./fixtures";
-import { getDataSourcePresentation } from "./search";
+import { getAvailabilityReportNote, getDataSourcePresentation } from "./search";
 import { ParkingRatingSummary } from "./ParkingRatingSummary";
+import { useAppExperience } from "../navigation/AppExperience";
+import { darkColors } from "../theme/tokens";
 
 interface ParkingResultCardProps {
   option: ParkingOption;
@@ -16,6 +23,7 @@ interface ParkingResultCardProps {
   isFavorite?: boolean;
   onToggleFavorite?: () => void;
   ratingSummary?: { average?: number; count: number };
+  compact?: boolean;
 }
 
 export function ParkingResultCard({
@@ -25,80 +33,78 @@ export function ParkingResultCard({
   isFavorite = false,
   onToggleFavorite,
   ratingSummary,
+  compact = false,
 }: ParkingResultCardProps) {
+  const { darkMode } = useAppExperience();
   const isOsmRecord = Boolean(option.osmElement);
   const category = getCardCategory(option.kind);
   const dataSource = getDataSourcePresentation(option);
   const sourceLabel = dataSource.badgeLabel;
-  const note = isOsmRecord
-    ? "Registro de mapa · disponibilidad sin confirmar"
-    : option.dataSource === "host"
-      ? option.listingMode === "reservable"
-        ? "Publicación demo · ubicación y disponibilidad sin verificar"
-        : "Publicación de anfitrión · informativa"
-      : option.dataSource === "catalog"
-        ? "Referencia informativa · datos a confirmar"
-        : "Ejemplo ficticio · no representa un lugar real";
-
+  const note = option.availabilityReport
+    ? getAvailabilityReportNote(option.availabilityReport)
+    : isOsmRecord
+      ? "Disponibilidad y precio sin confirmar"
+      : option.dataSource === "google_places"
+        ? "Google Maps · acceso y disponibilidad sin confirmar"
+        : option.dataSource === "host"
+          ? option.listingMode === "reservable"
+            ? "Publicación demo · datos sin verificar"
+            : "Ficha informativa · no reservable"
+          : option.dataSource === "catalog"
+            ? "Referencia · operación a confirmar"
+            : option.dataSource === "verified_catalog"
+              ? option.listingMode === "reservable"
+                ? "Tarifa declarada · disponibilidad a confirmar"
+                : "Publicación informativa · no reservable"
+              : "Ejemplo ficticio · no reservable";
+  const compactNote = option.availabilityReport
+    ? option.availabilityReport.fresh
+      ? "Reporte reciente · sin verificar"
+      : "Reporte vencido"
+    : isOsmRecord || option.dataSource === "google_places"
+      ? "Disponibilidad sin confirmar"
+      : option.dataSource === "host" || option.dataSource === "verified_catalog"
+        ? option.listingMode === "reservable"
+          ? "Plazas sin verificar"
+          : "Informativa · no reservable"
+        : option.dataSource === "catalog"
+          ? "Referencia informativa"
+          : "Ejemplo · no reservable";
   return (
     <AnimatedPressable
-      accessibilityLabel={`${rank}. ${option.title}. ${formatDistance(option.destinationDistanceMeters)} aproximados en línea recta. ${category.label}. ${sourceLabel}. Ver información.`}
+      accessibilityLabel={`${rank}. ${option.title}. ${formatOptionDistance(option)}${option.walkingDurationSeconds != null ? `, ${formatDuration(option.walkingDurationSeconds)} a pie` : ""}. ${category.label}. ${sourceLabel}. Ver información.`}
       accessibilityRole={onPress ? "button" : undefined}
       disabled={!onPress}
       onPress={onPress}
       style={({ pressed }) => (pressed && onPress ? styles.pressed : undefined)}
     >
-      <Surface elevated style={styles.card}>
+      <Surface elevated style={[styles.card, compact && styles.cardCompact]}>
         <View style={styles.header}>
           <View
             style={[
-              styles.placeIcon,
-              isOsmRecord ? styles.osmIcon : styles.demoIcon,
+              styles.rankBadge,
+              compact && styles.rankBadgeCompact,
+              darkMode && styles.rankBadgeDark,
             ]}
           >
-            <AppIcon
-              name={category.icon}
-              size={24}
-              color={isOsmRecord ? colors.mapDestination : colors.primary}
-            />
+            <AppText
+              color="onPrimary"
+              variant="caption"
+              style={[styles.rankText, compact && styles.rankTextCompact]}
+            >
+              {String(rank).padStart(2, "0")}
+            </AppText>
           </View>
           <View style={styles.titleBlock}>
-            <View style={styles.rankLine}>
-              <AppText color="muted" variant="caption" style={styles.rank}>
-                OPCIÓN {String(rank).padStart(2, "0")}
-              </AppText>
-              {option.dataSource === "host" &&
-              option.listingMode === "reservable" ? (
-                <View style={styles.approvedPill}>
-                  <AppText
-                    color="primary"
-                    variant="caption"
-                    style={styles.approvedText}
-                  >
-                    PUBLICADA
-                  </AppText>
-                </View>
-              ) : null}
-            </View>
-            <AppText variant="title" numberOfLines={2} style={styles.name}>
+            <AppText
+              variant="title"
+              numberOfLines={compact ? 1 : 2}
+              style={[styles.name, compact && styles.nameCompact]}
+            >
               {option.title}
             </AppText>
-          </View>
-          <View style={styles.distancePanel}>
-            <AppIcon name="pin" size={17} color={colors.primary} />
-            <AppText
-              color="primary"
-              variant="title"
-              style={styles.distanceValue}
-            >
-              {formatDistance(option.destinationDistanceMeters)}
-            </AppText>
-            <AppText
-              color="muted"
-              variant="caption"
-              style={styles.distanceCaption}
-            >
-              aprox.
+            <AppText color="muted" variant="caption" numberOfLines={1}>
+              {category.label}
             </AppText>
           </View>
           {onToggleFavorite ? (
@@ -113,82 +119,115 @@ export function ParkingResultCard({
               }}
               style={styles.favoriteButton}
             >
-              <AppText
-                color="primary"
-                variant="title"
-                style={styles.favoriteGlyph}
-              >
-                {isFavorite ? "♥" : "♡"}
-              </AppText>
+              <AppIcon
+                name="heart"
+                size={18}
+                color={darkMode ? darkColors.primary : colors.primary}
+                filled={isFavorite}
+              />
             </Pressable>
           ) : null}
         </View>
 
-        <View style={styles.addressRow}>
-          <AppIcon name="pin" size={16} color={colors.accentStrong} />
-          <AppText numberOfLines={1} style={styles.address}>
+        <View
+          style={[
+            styles.addressRow,
+            compact && styles.addressRowCompact,
+            darkMode && styles.addressRowDark,
+          ]}
+        >
+          <AppIcon
+            name="pin"
+            size={15}
+            color={darkMode ? darkColors.primaryText : colors.primary}
+          />
+          <AppText
+            numberOfLines={1}
+            style={[styles.address, darkMode && styles.addressDark]}
+          >
             {option.address}
           </AppText>
         </View>
 
-        <View style={styles.chipRow}>
-          <View style={styles.categoryBadge}>
-            <AppIcon name={category.icon} size={14} color={colors.primary} />
-            <AppText color="primary" variant="caption" style={styles.badgeText}>
-              {category.label}
-            </AppText>
+        <View style={[styles.metaRow, compact && styles.metaRowCompact]}>
+          <View style={styles.chipRow}>
+            <StatusBadge
+              label={sourceLabel}
+              tone="neutral"
+            />
           </View>
-          <View
-            style={[
-              styles.sourceBadge,
-              isOsmRecord ? styles.osmBadge : styles.demoBadge,
-            ]}
-          >
-            <View style={[styles.sourceDot, isOsmRecord && styles.osmDot]} />
-            <AppText
-              color={isOsmRecord ? "default" : "primary"}
-              variant="caption"
-              style={styles.badgeText}
+          <View style={[styles.factsRow, compact && styles.factsRowCompact]}>
+            <View
+              style={[
+                styles.distancePill,
+                compact && styles.distancePillCompact,
+              ]}
             >
-              {sourceLabel}
-            </AppText>
+              <AppIcon
+                name="pin"
+                size={14}
+                color={darkMode ? darkColors.primaryText : colors.primary}
+              />
+              <AppText
+                color="primary"
+                variant="caption"
+                style={styles.distanceValue}
+              >
+                {formatOptionDistance(option)}
+              </AppText>
+            </View>
+            {option.walkingDurationSeconds != null ? (
+              <View
+                style={[
+                  styles.distancePill,
+                  compact && styles.distancePillCompact,
+                ]}
+              >
+                <AppIcon
+                  name="walk"
+                  size={14}
+                  color={darkMode ? darkColors.primaryText : colors.primary}
+                />
+                <AppText
+                  color="primary"
+                  variant="caption"
+                  style={styles.distanceValue}
+                >
+                  {formatDuration(option.walkingDurationSeconds)} a pie
+                </AppText>
+              </View>
+            ) : null}
+            <ParkingRatingSummary
+              average={ratingSummary?.average ?? option.ratingSummary?.average}
+              count={ratingSummary?.count ?? option.ratingSummary?.count ?? 0}
+              compact
+            />
           </View>
-        </View>
-
-        <ParkingRatingSummary
-          average={ratingSummary?.average ?? option.ratingSummary?.average}
-          count={ratingSummary?.count ?? option.ratingSummary?.count ?? 0}
-          compact
-        />
-
-        <View
-          style={[
-            styles.sourceNote,
-            isOsmRecord ? styles.osmNote : styles.demoNote,
-          ]}
-        >
-          <AppIcon
-            name="info"
-            size={15}
-            color={isOsmRecord ? colors.mapDestination : colors.primary}
-          />
-          <AppText
-            color={isOsmRecord ? "default" : "primary"}
-            variant="caption"
-            numberOfLines={2}
-            style={styles.guidance}
-          >
-            {note}
-          </AppText>
         </View>
 
         {onPress ? (
-          <View style={styles.footer}>
-            <AppText color="primary" variant="label">
-              Ver información del lugar
+          <View style={[styles.footer, compact && styles.footerCompact]}>
+            <AppText
+              color="muted"
+              variant="caption"
+              numberOfLines={1}
+              style={styles.guidance}
+            >
+              {compact ? compactNote : note}
             </AppText>
-            <View style={styles.footerArrow}>
-              <AppIcon name="arrow-right" size={17} color={colors.onPrimary} />
+            <View style={styles.footerAction}>
+              <AppText
+                color="primary"
+                variant="caption"
+                style={styles.detailLabel}
+              >
+                {compact ? "Ficha" : "Detalle"}
+              </AppText>
+              <AppIcon
+                name="arrow-right"
+                size={17}
+                color={darkMode ? darkColors.primary : colors.primary}
+              />
             </View>
           </View>
         ) : null}
@@ -198,16 +237,15 @@ export function ParkingResultCard({
 }
 
 function getCardCategory(kind: ParkingSupplyKind): {
-  icon: AppIconName;
   label: string;
 } {
   switch (kind) {
     case "private_space":
-      return { icon: "garage", label: "Cochera privada" };
+      return { label: "Cochera privada" };
     case "traditional_parking":
-      return { icon: "garage", label: "Estacionamiento" };
+      return { label: "Estacionamiento" };
     case "street_recommendation":
-      return { icon: "pin", label: "Referencia en calle" };
+      return { label: "Referencia en calle" };
   }
 }
 
@@ -217,135 +255,132 @@ function formatDistance(distanceMeters: number): string {
     : `${(distanceMeters / 1_000).toFixed(1)} km`;
 }
 
+function formatOptionDistance(option: ParkingOption): string {
+  const distance = formatDistance(option.destinationDistanceMeters);
+  return option.distanceSource === "walking_route"
+    ? distance
+    : `${distance} · línea recta`;
+}
+
+function formatDuration(seconds: number): string {
+  return `${Math.max(1, Math.round(seconds / 60))} min`;
+}
+
 const styles = StyleSheet.create({
   pressed: { opacity: 0.92, transform: [{ scale: 0.99 }] },
   card: {
-    gap: spacing.md,
-    padding: spacing.lg,
+    gap: spacing.sm,
+    padding: spacing.md,
     backgroundColor: colors.surface,
     borderColor: colors.resultCardBorder,
-    borderRadius: 22,
+    borderRadius: radii.xl,
+  },
+  cardCompact: {
+    gap: spacing.xs,
+    padding: spacing.sm,
+    borderRadius: radii.lg,
   },
   header: { flexDirection: "row", alignItems: "center", gap: spacing.md },
-  placeIcon: {
-    width: 54,
-    height: 54,
+  rankBadge: {
+    width: 40,
+    height: 40,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 18,
+    borderRadius: radii.md,
+    backgroundColor: colors.primary,
   },
-  osmIcon: { backgroundColor: "#E2F0FA" },
-  demoIcon: { backgroundColor: colors.primaryMuted },
-  titleBlock: { flex: 1, minWidth: 0, gap: spacing.xs },
-  rankLine: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
-  rank: { letterSpacing: 0.7, fontWeight: "800" },
-  approvedPill: {
-    paddingHorizontal: spacing.xs,
-    paddingVertical: 2,
-    borderRadius: radii.full,
-    backgroundColor: colors.primaryMuted,
-  },
-  approvedText: {
-    fontSize: 9,
-    lineHeight: 12,
-    fontWeight: "800",
-    letterSpacing: 0.4,
-  },
-  name: { fontSize: 18, lineHeight: 23 },
-  distancePanel: {
-    minWidth: 74,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 1,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.sm,
-    borderRadius: radii.lg,
-    backgroundColor: colors.primaryMuted,
-  },
+  rankBadgeCompact: { width: 30, height: 30, borderRadius: radii.sm },
+  rankBadgeDark: { backgroundColor: darkColors.primary },
+  rankText: { fontWeight: "800", fontVariant: ["tabular-nums"] },
+  rankTextCompact: { fontSize: 10 },
+  titleBlock: { flex: 1, minWidth: 0, gap: 2 },
+  name: { fontSize: 17, lineHeight: 22 },
+  nameCompact: { fontSize: 15, lineHeight: 19 },
   distanceValue: {
-    fontSize: 16,
-    lineHeight: 20,
+    fontSize: 13,
+    lineHeight: 17,
     fontVariant: ["tabular-nums"],
   },
-  distanceCaption: { fontSize: 10, lineHeight: 13 },
   favoriteButton: {
-    width: 38,
-    height: 38,
+    width: 44,
+    height: 44,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: radii.full,
     backgroundColor: colors.primaryMuted,
   },
-  favoriteGlyph: { fontSize: 23, lineHeight: 27 },
   addressRow: {
-    minHeight: 34,
+    minHeight: 40,
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.sm,
     paddingHorizontal: spacing.md,
     borderRadius: radii.md,
-    backgroundColor: "#F7F4EC",
+    backgroundColor: colors.surfaceMuted,
+  },
+  addressRowCompact: {
+    minHeight: 28,
+    paddingHorizontal: spacing.xs,
+    backgroundColor: "transparent",
   },
   address: { flex: 1, color: colors.text, fontSize: 13 },
+  addressDark: { color: darkColors.text },
+  addressRowDark: { backgroundColor: darkColors.surfaceMuted },
+  metaRow: { gap: spacing.sm },
+  metaRowCompact: { gap: spacing.xs },
   chipRow: {
     flexDirection: "row",
     alignItems: "center",
     flexWrap: "wrap",
-    gap: spacing.sm,
+    gap: spacing.xs,
   },
   categoryBadge: {
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.xs,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 5,
     borderRadius: radii.full,
     backgroundColor: colors.surfaceMuted,
   },
-  sourceBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.xs,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: radii.full,
-  },
-  osmBadge: { backgroundColor: "#E2F0FA" },
-  demoBadge: { backgroundColor: colors.accentMuted },
-  sourceDot: {
-    width: 7,
-    height: 7,
-    borderRadius: radii.full,
-    backgroundColor: colors.primary,
-  },
-  osmDot: { backgroundColor: colors.mapDestination },
-  badgeText: { fontWeight: "700", fontSize: 11 },
-  sourceNote: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: radii.md,
-  },
-  osmNote: { backgroundColor: "#EAF4FB" },
-  demoNote: { backgroundColor: colors.accentMuted },
-  guidance: { flex: 1, fontSize: 11, lineHeight: 15 },
-  footer: {
-    minHeight: 46,
+  badgeText: { fontWeight: "700", fontSize: 10 },
+  factsRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingTop: spacing.sm,
+    gap: spacing.sm,
+    flexWrap: "wrap",
+  },
+  factsRowCompact: { justifyContent: "flex-start", gap: spacing.xs },
+  distancePill: {
+    minHeight: 30,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radii.full,
+    backgroundColor: colors.surfaceMuted,
+  },
+  distancePillCompact: { minHeight: 26, paddingHorizontal: spacing.xs },
+  guidance: { flex: 1, fontSize: 10, lineHeight: 13 },
+  footer: {
+    minHeight: 34,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+    paddingTop: spacing.xs,
     borderTopWidth: 1,
     borderTopColor: colors.border,
   },
-  footerArrow: {
-    width: 32,
-    height: 32,
+  footerCompact: { minHeight: 27, paddingTop: 2 },
+  footerAction: {
+    minHeight: 30,
+    flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
+    gap: spacing.xs,
+    paddingLeft: spacing.sm,
     borderRadius: radii.full,
-    backgroundColor: colors.primary,
   },
+  detailLabel: { fontWeight: "700" },
 });

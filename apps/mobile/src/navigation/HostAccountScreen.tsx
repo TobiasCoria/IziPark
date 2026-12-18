@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { Alert, StyleSheet, View } from "react-native";
+import { Alert, Pressable, StyleSheet, Switch, View } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 
 import { useAuth } from "../auth/AuthProvider";
@@ -14,8 +14,16 @@ import {
   TextField,
 } from "../components";
 import { colors, spacing } from "../theme";
+import { darkColors } from "../theme/tokens";
+import { useAppExperience } from "./AppExperience";
 import type { DemoHostSpot } from "./demoHostSpots";
 import { loadDemoHostSpots } from "./demoHostSpots";
+import { AccountExperienceTabs } from "./AccountExperienceTabs";
+import type { DemoHostFinance } from "./demoHostFinance";
+import {
+  getAvailableHostBalance,
+  loadDemoHostFinance,
+} from "./demoHostFinance";
 import type { RootStackScreenProps } from "./types";
 
 const emptyProfile: UserProfile = {
@@ -30,9 +38,14 @@ export function HostAccountScreen({
   navigation,
 }: RootStackScreenProps<"HostAccount">) {
   const { session, signOut, loadProfile, updateProfile } = useAuth();
+  const { darkMode, setDarkMode, setActiveExperience } = useAppExperience();
   const [profile, setProfile] = useState(emptyProfile);
   const [savedProfile, setSavedProfile] = useState(emptyProfile);
   const [spots, setSpots] = useState<DemoHostSpot[]>([]);
+  const [hostFinance, setHostFinance] = useState<DemoHostFinance>({
+    payoutMethod: null,
+    movements: [],
+  });
   const [busy, setBusy] = useState(false);
   const [profileBusy, setProfileBusy] = useState(false);
   const [profileError, setProfileError] = useState("");
@@ -63,6 +76,10 @@ export function HostAccountScreen({
               ),
             );
         });
+      if (userId)
+        void loadDemoHostFinance(userId).then((finance) => {
+          if (active) setHostFinance(finance);
+        });
       return () => {
         active = false;
       };
@@ -91,6 +108,7 @@ export function HostAccountScreen({
     setBusy(true);
     try {
       await signOut();
+      setActiveExperience("client");
       navigation.reset({ index: 0, routes: [{ name: "Welcome" }] });
     } catch {
       Alert.alert(
@@ -114,6 +132,28 @@ export function HostAccountScreen({
 
   return (
     <Screen scrollable contentStyle={styles.content}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Volver al menú"
+        onPress={() => navigation.goBack()}
+        style={({ pressed }) => [
+          styles.backToMenu,
+          darkMode && styles.backToMenuDark,
+          pressed && styles.cardPressed,
+        ]}
+      >
+        <AppIcon name="arrow-left" size={21} color={darkMode ? darkColors.accent : colors.primary} />
+        <AppText color="primary" variant="caption">
+          Volver
+        </AppText>
+      </Pressable>
+      <AccountExperienceTabs
+        active="host"
+        onChange={(experience) => {
+          setActiveExperience(experience);
+          if (experience === "client") navigation.navigate("AccountHome");
+        }}
+      />
       <View style={styles.brandRow}>
         <BrandMark />
         <View style={styles.brandCopy}>
@@ -123,8 +163,26 @@ export function HostAccountScreen({
           </AppText>
         </View>
       </View>
-      <Surface style={styles.identityCard}>
-        <View style={styles.avatar}>
+      <Surface style={[styles.appearanceCard, darkMode && styles.cardDark]}>
+        <View style={styles.appearanceCopy}>
+          <AppIcon name="info" size={19} color={colors.primary} />
+          <View style={styles.identityCopy}>
+            <AppText variant="label">Apariencia</AppText>
+            <AppText color="muted" variant="caption">
+              {darkMode ? "Modo oscuro" : "Modo claro"}
+            </AppText>
+          </View>
+        </View>
+        <Switch
+          accessibilityLabel="Activar modo oscuro"
+          onValueChange={setDarkMode}
+          value={darkMode}
+          trackColor={{ false: colors.border, true: darkMode ? darkColors.primary : colors.primary }}
+          thumbColor="#FFFFFF"
+        />
+      </Surface>
+      <Surface style={[styles.identityCard, darkMode && styles.cardDark]}>
+        <View style={[styles.avatar, darkMode && styles.avatarDark]}>
           <AppIcon name="user" size={28} color={colors.primary} />
         </View>
         <View style={styles.identityCopy}>
@@ -134,10 +192,37 @@ export function HostAccountScreen({
           </AppText>
         </View>
       </Surface>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Saldo anfitrión disponible ${formatArs(getAvailableHostBalance(hostFinance))}. Abrir cobros y retiros.`}
+        onPress={() => navigation.navigate("HostPayouts")}
+        style={({ pressed }) => [
+          styles.balanceCard,
+          darkMode && styles.balanceCardDark,
+          pressed && styles.cardPressed,
+        ]}
+      >
+        <View style={styles.balanceHeader}>
+          <View style={[styles.balanceIcon, darkMode && styles.balanceIconDark]}>
+            <AppIcon name="payment-card" size={17} color={colors.primary} />
+          </View>
+          <AppText color={darkMode ? "muted" : "onPrimaryMuted"} variant="caption">
+            DISPONIBLE PARA RETIRAR · DEMO
+          </AppText>
+        </View>
+        <View style={styles.balanceFooter}>
+          <AppText color={darkMode ? "default" : "onPrimary"} variant="title" style={darkMode && styles.balanceAmountDark}>
+            {formatArs(getAvailableHostBalance(hostFinance))}
+          </AppText>
+          <AppText color={darkMode ? "primary" : "onPrimaryMuted"} variant="caption">
+            Ver cobros →
+          </AppText>
+        </View>
+      </Pressable>
       <AppText color="muted" variant="caption" style={styles.groupHeading}>
         TU ACTIVIDAD COMO ANFITRIÓN
       </AppText>
-      <Surface style={styles.card}>
+      <Surface style={[styles.card, darkMode && styles.cardDark]}>
         <AppText variant="title">Publicaciones</AppText>
         <InfoRow label="En tu cuenta" value={hostStatus} />
         {attentionCount ? (
@@ -151,7 +236,7 @@ export function HostAccountScreen({
           onPress={() => navigation.navigate("HostSetup")}
         />
       </Surface>
-      <Surface style={styles.card}>
+      <Surface style={[styles.card, darkMode && styles.cardDark]}>
         <AppText variant="title">Perfil de anfitrión</AppText>
         {editingProfile ? (
           <>
@@ -232,7 +317,7 @@ export function HostAccountScreen({
           </AppText>
         ) : null}
       </Surface>
-      <Surface style={styles.card}>
+      <Surface style={[styles.card, darkMode && styles.cardDark]}>
         <AppText variant="title">Acceso y contacto</AppText>
         <InfoRow label="Teléfono" value={phone || "No vinculado"} />
         <InfoRow label="Email de acceso" value={email || "No vinculado"} />
@@ -242,11 +327,10 @@ export function HostAccountScreen({
             : "El email de acceso todavía no está validado."}
         </AppText>
       </Surface>
-      <Surface style={styles.card}>
+      <Surface style={[styles.card, darkMode && styles.cardDark]}>
         <AppText variant="title">Cobros y retiros</AppText>
         <AppText color="muted" variant="caption">
-          Consultá el saldo, agregá un alias de prueba y recorré una solicitud
-          de retiro simulada.
+          Consultá tus liquidaciones y solicitá retiros a un CBU.
         </AppText>
         <Action
           label="Abrir cobros y retiros"
@@ -254,7 +338,7 @@ export function HostAccountScreen({
           onPress={() => navigation.navigate("HostPayouts")}
         />
       </Surface>
-      <Surface style={styles.card}>
+      <Surface style={[styles.card, darkMode && styles.cardDark]}>
         <AppText variant="title">Ayuda y reportes</AppText>
         <AppText color="muted" variant="caption">
           Informá un error de la app, de tu cuenta o de una publicación.
@@ -270,18 +354,13 @@ export function HostAccountScreen({
           }
         />
       </Surface>
-      <Surface style={styles.notice}>
+      <Surface style={[styles.notice, darkMode && styles.noticeDark]}>
         <AppText variant="label">Identidad del anfitrión</AppText>
         <AppText color="muted" variant="caption">
           La validación de identidad de esta versión es simulada. No guardamos
           DNI real ni acreditamos titularidad del garage.
         </AppText>
       </Surface>
-      <Action
-        label="Cambiar a experiencia cliente"
-        variant="secondary"
-        onPress={() => navigation.navigate("Home")}
-      />
       <Action
         disabled={busy}
         label={busy ? "Cerrando sesión…" : "Cerrar sesión"}
@@ -293,8 +372,9 @@ export function HostAccountScreen({
 }
 
 function InfoRow({ label, value }: { label: string; value: string }) {
+  const { darkMode } = useAppExperience();
   return (
-    <View style={styles.infoRow}>
+    <View style={[styles.infoRow, darkMode && styles.infoRowDark]}>
       <AppText color="muted" variant="caption">
         {label}
       </AppText>
@@ -305,20 +385,62 @@ function InfoRow({ label, value }: { label: string; value: string }) {
   );
 }
 
+function formatArs(value: number) {
+  return new Intl.NumberFormat("es-AR", {
+    style: "currency",
+    currency: "ARS",
+    maximumFractionDigits: 0,
+  }).format(value);
+}
+
 const styles = StyleSheet.create({
+  appearanceCard: {
+    minHeight: 58,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingVertical: spacing.md,
+  },
+  appearanceCopy: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+  },
   content: {
     flexGrow: 1,
-    gap: spacing.lg,
-    paddingTop: spacing.xl,
+    gap: spacing.md,
+    paddingTop: spacing.md,
     paddingBottom: spacing.xxxl,
+  },
+  backToMenu: {
+    alignSelf: "flex-start",
+    minHeight: 42,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+    paddingHorizontal: spacing.md,
+    borderWidth: 1.5,
+    borderColor: colors.primary,
+    borderRadius: 20,
+    backgroundColor: colors.surface,
+  },
+  backToMenuDark: {
+    borderColor: darkColors.accent,
+    backgroundColor: darkColors.surface,
   },
   brandRow: { flexDirection: "row", alignItems: "center", gap: spacing.md },
   brandCopy: { gap: spacing.xs },
   identityCard: {
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.md,
+    gap: spacing.sm,
+    padding: spacing.md,
     backgroundColor: colors.resultCard,
+  },
+  cardDark: {
+    backgroundColor: darkColors.resultCard,
+    borderColor: darkColors.resultCardBorder,
   },
   avatar: {
     width: 56,
@@ -328,13 +450,50 @@ const styles = StyleSheet.create({
     borderRadius: 28,
     backgroundColor: colors.primaryMuted,
   },
+  avatarDark: { backgroundColor: darkColors.primaryMuted },
   identityCopy: { flex: 1, minWidth: 0, gap: spacing.xs },
+  balanceCard: {
+    gap: spacing.sm,
+    padding: spacing.md,
+    borderRadius: 22,
+    backgroundColor: colors.primaryPressed,
+  },
+  balanceCardDark: {
+    backgroundColor: darkColors.resultCard,
+    borderColor: darkColors.resultCardBorder,
+  },
+  balanceAmountDark: { color: darkColors.accent },
+  balanceHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+  },
+  balanceIcon: {
+    width: 30,
+    height: 30,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 12,
+    backgroundColor: colors.surface,
+  },
+  balanceIconDark: { backgroundColor: darkColors.surface },
+  balanceFooter: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  cardPressed: { opacity: 0.86 },
   groupHeading: { marginTop: spacing.sm, fontWeight: "700", letterSpacing: 1 },
-  card: { gap: spacing.md, backgroundColor: colors.resultCard },
+  card: { gap: spacing.sm, padding: spacing.md, backgroundColor: colors.resultCard },
   notice: {
     gap: spacing.sm,
     padding: spacing.lg,
     backgroundColor: colors.primaryMuted,
+  },
+  noticeDark: {
+    backgroundColor: darkColors.surfaceMuted,
+    borderColor: darkColors.border,
   },
   row: { flexDirection: "row", gap: spacing.md },
   half: { flex: 1, minWidth: 0 },
@@ -348,4 +507,5 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: colors.border,
   },
+  infoRowDark: { borderTopColor: darkColors.border },
 });
